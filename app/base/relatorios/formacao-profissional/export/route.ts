@@ -8,18 +8,11 @@ import {
   agruparPorBloco,
   agruparPorCategoria,
   calcularListaFinal,
-  evolucoesDoContrato,
   type AtletaParaRelacao,
   type ExcecaoRelacao,
   type LinhaRelacao,
 } from "@/lib/futebol/relacao-formacao-profissional";
-import type {
-  AtletaContratoEvolucaoSalarialRow,
-  AtletaContratoRow,
-  AtletaRelacaoFormacaoProfissionalExcecaoRow,
-  AtletaRow,
-  RubricaContrato,
-} from "@/lib/supabase/types";
+import type { AtletaContratoRow, AtletaRelacaoFormacaoProfissionalExcecaoRow, AtletaRow } from "@/lib/supabase/types";
 
 export const dynamic = "force-dynamic";
 
@@ -37,21 +30,10 @@ function tipoContratoLabel(valor: string): string {
   return ATLETA_BASE_TIPO_CONTRATO_OPTIONS.find((o) => o.value === valor)?.label ?? valor;
 }
 
-const RUBRICA_LABEL: Record<RubricaContrato, string> = {
-  salario_ctps: "Salário CTPS",
-  direito_imagem: "Direito de Imagem",
-  bonificacao: "Bonificação",
-  auxilio_moradia: "Auxílio Moradia",
-  outros: "Outros",
-};
-
-function textoEvolucoes(evolucoes: AtletaContratoEvolucaoSalarialRow[]): string {
-  if (evolucoes.length === 0) return "";
-  return evolucoes.map((e) => `${formatData(e.data_vigencia)}: ${RUBRICA_LABEL[e.rubrica]} → ${formatMoeda(e.novo_valor)}`).join("; ");
-}
-
-/** Dados bancários (PF e PJ) + Observação, comuns às duas planilhas (Formação e Profissional). */
-function camposComuns(l: LinhaRelacao, evolucoes: AtletaContratoEvolucaoSalarialRow[]) {
+/** Dados bancários (PF e PJ), comuns às duas planilhas (Formação e Profissional). A coluna
+ * "Observação" (evolução salarial já agendada pro contrato) saiu em 02/12/2026 — não ficou sendo
+ * usada na prática e o Mateus pediu pra tirar depois de ver o documento de verdade. */
+function camposComuns(l: LinhaRelacao) {
   return {
     "Banco (PF)": l.atleta.pfBanco ?? "",
     "Agência (PF)": l.atleta.pfAgencia ?? "",
@@ -62,15 +44,14 @@ function camposComuns(l: LinhaRelacao, evolucoes: AtletaContratoEvolucaoSalarial
     "CNPJ (PJ)": l.atleta.empresaImagemCnpj ?? "",
     "Tipo Chave PIX (PJ)": l.atleta.empresaImagemChavePixTipo ?? "",
     "Chave PIX (PJ)": l.atleta.empresaImagemChavePix ?? "",
-    Observação: textoEvolucoes(evolucoesDoContrato(l.contrato.id, evolucoes)),
   };
 }
 
 /** Planilha da Formação — pedido do Mateus em 02/12/2026: sem o detalhamento das 5 rubricas (só
  * "Valor Total"), já que esse documento vai pro financeiro e na Formação a prática não costuma
- * lançar rubrica por rubrica (ver nota de `evolucoesDoContrato`). Diferente da Profissional, que
- * mantém o detalhamento completo (ver `linhaProfissional` abaixo). */
-function linhaFormacao(l: LinhaRelacao, evolucoes: AtletaContratoEvolucaoSalarialRow[]) {
+ * lançar rubrica por rubrica. Diferente da Profissional, que mantém o detalhamento completo (ver
+ * `linhaProfissional` abaixo). */
+function linhaFormacao(l: LinhaRelacao) {
   return {
     Nome: l.atleta.nomeCompleto,
     Categoria: categoriaAtletaLabel(l.atleta.categoria),
@@ -80,7 +61,7 @@ function linhaFormacao(l: LinhaRelacao, evolucoes: AtletaContratoEvolucaoSalaria
     "Vigência: Início": formatData(l.contrato.vigencia_inicio),
     "Vigência: Término": formatData(l.contrato.vigencia_fim),
     "Valor Total": formatMoeda(l.valorTotal),
-    ...camposComuns(l, evolucoes),
+    ...camposComuns(l),
   };
 }
 
@@ -106,13 +87,12 @@ function divisoriaFormacao(texto: string): ReturnType<typeof linhaFormacao> {
     "CNPJ (PJ)": "",
     "Tipo Chave PIX (PJ)": "",
     "Chave PIX (PJ)": "",
-    Observação: "",
   };
 }
 
 /** Planilha do Profissional — mantém o detalhamento completo das 5 rubricas + Valor Total (pedido
  * do Mateus em 02/12/2026: só a Formação deixa de mostrar rubrica por rubrica). */
-function linhaProfissional(l: LinhaRelacao, evolucoes: AtletaContratoEvolucaoSalarialRow[]) {
+function linhaProfissional(l: LinhaRelacao) {
   return {
     Nome: l.atleta.nomeCompleto,
     Categoria: categoriaAtletaLabel(l.atleta.categoria),
@@ -130,7 +110,7 @@ function linhaProfissional(l: LinhaRelacao, evolucoes: AtletaContratoEvolucaoSal
     "Auxílio Moradia": formatMoeda(l.contrato.auxilio_moradia),
     Outros: formatMoeda(l.contrato.outros),
     "Valor Total": formatMoeda(l.valorTotal),
-    ...camposComuns(l, evolucoes),
+    ...camposComuns(l),
   };
 }
 
@@ -158,7 +138,6 @@ function divisoriaProfissional(texto: string): ReturnType<typeof linhaProfission
     "CNPJ (PJ)": "",
     "Tipo Chave PIX (PJ)": "",
     "Chave PIX (PJ)": "",
-    Observação: "",
   };
 }
 
@@ -166,33 +145,32 @@ function divisoriaProfissional(texto: string): ReturnType<typeof linhaProfission
  * `agruparPorCategoria`): uma linha "— CATEGORIA (n) —" antes de cada grupo, nos dois blocos. */
 function linhasAgrupadasPorCategoria<T>(
   linhas: LinhaRelacao[],
-  evolucoes: AtletaContratoEvolucaoSalarialRow[],
-  montarLinha: (l: LinhaRelacao, evolucoes: AtletaContratoEvolucaoSalarialRow[]) => T,
+  montarLinha: (l: LinhaRelacao) => T,
   montarDivisoria: (texto: string) => T,
 ): T[] {
   const resultado: T[] = [];
   for (const grupo of agruparPorCategoria(linhas)) {
     resultado.push(montarDivisoria(`— ${categoriaAtletaLabel(grupo.categoria).toUpperCase()} (${grupo.linhas.length}) —`));
-    for (const l of grupo.linhas) resultado.push(montarLinha(l, evolucoes));
+    for (const l of grupo.linhas) resultado.push(montarLinha(l));
   }
   return resultado;
 }
 
 /** Exporta a Relação de Atletas (Formação e Profissional) pra Excel — ver docs/superpowers/specs/
- * 2026-11-26-relacao-formacao-profissional-design.md. Categoria, dados bancários (PF e PJ, cada
- * informação numa coluna) e Observação (evolução salarial) nos dois blocos — pedido do Mateus em
- * 26/11/2026. Desde 02/12/2026, as duas planilhas também vêm separadas por categoria (uma linha
- * "— CATEGORIA —" antes de cada grupo, ver `linhasAgrupadasPorCategoria`), e só a Profissional
- * mantém o detalhamento das 5 rubricas — a Formação mostra só "Valor Total" (ver `linhaFormacao`).
- * Só master, mesma trava da tela (403 aqui, já que é uma rota de arquivo, sem pra onde
- * redirecionar). */
+ * 2026-11-26-relacao-formacao-profissional-design.md. Categoria e dados bancários (PF e PJ, cada
+ * informação numa coluna) nos dois blocos — pedido do Mateus em 26/11/2026. Desde 02/12/2026, as
+ * duas planilhas também vêm separadas por categoria (uma linha "— CATEGORIA —" antes de cada grupo,
+ * ver `linhasAgrupadasPorCategoria`), só a Profissional mantém o detalhamento das 5 rubricas — a
+ * Formação mostra só "Valor Total" (ver `linhaFormacao`) — e a coluna "Observação" (evolução
+ * salarial agendada) saiu de vez, sem ficar sendo usada na prática. Só master, mesma trava da tela
+ * (403 aqui, já que é uma rota de arquivo, sem pra onde redirecionar). */
 export async function GET() {
   const supabase = createClient();
   if (!(await isMaster(supabase))) {
     return new Response(JSON.stringify({ error: "Não autorizado." }), { status: 403 });
   }
 
-  const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }, { data: evolucoesData }] = await Promise.all([
+  const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }] = await Promise.all([
     supabase
       .from("atletas")
       // String literal única (sem concatenação) de propósito: `+` entre strings faz o TS inferir
@@ -204,7 +182,6 @@ export async function GET() {
       ),
     supabase.from("atleta_contratos").select("*").eq("vigente", true),
     supabase.from("atleta_relacao_formacao_profissional_excecoes").select("*"),
-    supabase.from("atleta_contrato_evolucao_salarial").select("*"),
   ]);
 
   type AtletaCampos = Pick<
@@ -231,7 +208,6 @@ export async function GET() {
   const atletas = (atletasData ?? []) as AtletaCampos[];
   const contratos = (contratosData ?? []) as AtletaContratoRow[];
   const excecoes = (excecoesData ?? []) as AtletaRelacaoFormacaoProfissionalExcecaoRow[];
-  const evolucoes = (evolucoesData ?? []) as AtletaContratoEvolucaoSalarialRow[];
 
   const contratoPorAtleta = new Map(contratos.map((c) => [c.atleta_id, c]));
   const todosParaRelacao: AtletaParaRelacao[] = atletas.map((a) => ({
@@ -260,8 +236,8 @@ export async function GET() {
   const listaFinal = calcularListaFinal(todosParaRelacao, excecoesParaLib);
   const { formacao, profissional } = agruparPorBloco(listaFinal);
 
-  const linhasFormacao = linhasAgrupadasPorCategoria(formacao, evolucoes, linhaFormacao, divisoriaFormacao);
-  const linhasProfissional = linhasAgrupadasPorCategoria(profissional, evolucoes, linhaProfissional, divisoriaProfissional);
+  const linhasFormacao = linhasAgrupadasPorCategoria(formacao, linhaFormacao, divisoriaFormacao);
+  const linhasProfissional = linhasAgrupadasPorCategoria(profissional, linhaProfissional, divisoriaProfissional);
 
   return buildXlsxResponse("relacao-formacao-profissional.xlsx", [
     { nome: "Formação", linhas: linhasFormacao },

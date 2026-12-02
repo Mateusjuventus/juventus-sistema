@@ -9,18 +9,15 @@ import {
   agruparPorCategoria,
   atletasSemContratoParaAviso,
   calcularListaFinal,
-  evolucoesDoContrato,
   valorTotalContrato,
   type AtletaParaRelacao,
   type ExcecaoRelacao,
   type LinhaRelacao,
 } from "@/lib/futebol/relacao-formacao-profissional";
 import type {
-  AtletaContratoEvolucaoSalarialRow,
   AtletaContratoRow,
   AtletaRelacaoFormacaoProfissionalExcecaoRow,
   AtletaRow,
-  RubricaContrato,
 } from "@/lib/supabase/types";
 import { criarExcecao, removerExcecao } from "./actions";
 import { AdicionarExcecaoForm, type AtletaCandidato } from "./adicionar-excecao-form";
@@ -43,43 +40,31 @@ function campo(valor: string | null): string {
   return valor && valor.trim() !== "" ? valor : "—";
 }
 
-const RUBRICA_LABEL: Record<RubricaContrato, string> = {
-  salario_ctps: "Salário CTPS",
-  direito_imagem: "Direito de Imagem",
-  bonificacao: "Bonificação",
-  auxilio_moradia: "Auxílio Moradia",
-  outros: "Outros",
-};
-
-/** Texto da coluna "Observação" — lista as mudanças futuras de rubrica já agendadas pro contrato
- * (ver `evolucoesDoContrato`). Pedido do Mateus em 26/11/2026 pra aparecer nos dois blocos (não só
- * Profissional): contratos de Formação na prática não costumam ter evolução lançada (usam `bolsa_
- * aprendizagem`, fora de `RubricaContrato`), mas a coluna funciona igual se um dia alguém lançar. */
-function textoEvolucoes(evolucoes: AtletaContratoEvolucaoSalarialRow[]): string {
-  if (evolucoes.length === 0) return "—";
-  return evolucoes.map((e) => `${formatData(e.data_vigencia)}: ${RUBRICA_LABEL[e.rubrica]} → ${formatMoeda(e.novo_valor)}`).join("; ");
+/** Mesma ideia de `campo`, mas pras 4 colunas de PJ (Empresa/CNPJ/Tipo Chave PIX/Chave PIX): quando
+ * o atleta nem recebe como PJ, a célula fica vazia (sem nem o "—") — pedido do Mateus em 02/12/2026,
+ * já que a imensa maioria só tem PF e um traço repetido nas 4 colunas em toda linha virou ruído
+ * visual. Com PJ marcado mas o campo específico ainda não preenchido, continua mostrando "—" (dado
+ * que falta apesar de se aplicar, diferente de "nem se aplica"). */
+function campoPj(valor: string | null, recebeComoPj: boolean): string {
+  return recebeComoPj ? campo(valor) : "";
 }
 
 /**
- * Colunas de dados bancários/categoria/observação — pedido do Mateus em 26/11/2026 (ver print da
- * tela que ele mandou): categoria do atleta, cada informação da conta PF e da conta PJ numa coluna
- * própria (não combinadas num texto só) e, por último, a "Observação" com a evolução salarial já
- * agendada pro contrato (ver `textoEvolucoes` acima). Desde 02/12/2026 (pedido do Mateus, documento
- * que vai pro financeiro) cada bloco vem separado em sub-grupos por categoria (ver
- * `agruparPorCategoria`) — ex.: "Profissional" pode ter atletas marcados como categoria Profissional
- * e também algum Sub-20/Sub-17 com contrato Definitivo/Empréstimo mas categoria ainda não
- * atualizada no cadastro.
+ * Colunas de dados bancários/categoria — pedido do Mateus em 26/11/2026 (ver print da tela que ele
+ * mandou): categoria do atleta, cada informação da conta PF e da conta PJ numa coluna própria (não
+ * combinadas num texto só). Desde 02/12/2026 (pedido do Mateus, documento que vai pro financeiro)
+ * cada bloco vem separado em sub-grupos por categoria (ver `agruparPorCategoria`) — ex.: "Profissional"
+ * pode ter atletas marcados como categoria Profissional e também algum Sub-20/Sub-17 com contrato
+ * Definitivo/Empréstimo mas categoria ainda não atualizada no cadastro. A coluna "Observação" (que
+ * mostrava a evolução salarial já agendada pro contrato) saiu nessa mesma rodada — não ficou sendo
+ * usada na prática e o Mateus pediu pra tirar depois de ver o documento de verdade.
  */
 function TabelaBloco({
   titulo,
   linhas,
-  evolucoes,
 }: {
   titulo: string;
   linhas: LinhaRelacao[];
-  /** Todas as evoluções salariais já lançadas no sistema — filtra pelo `contrato_id` de cada linha
-   * na hora de montar a coluna "Observação" (ver `evolucoesDoContrato`). */
-  evolucoes: AtletaContratoEvolucaoSalarialRow[];
 }) {
   const grupos = agruparPorCategoria(linhas);
   return (
@@ -108,14 +93,13 @@ function TabelaBloco({
                 <th className="py-2 pr-3">CNPJ (PJ)</th>
                 <th className="py-2 pr-3">Tipo Chave PIX (PJ)</th>
                 <th className="py-2 pr-3">Chave PIX (PJ)</th>
-                <th className="py-2 pr-3">Observação</th>
                 <th className="py-2 pr-3" />
               </tr>
             </thead>
             {grupos.map((grupo) => (
               <tbody key={grupo.categoria}>
                 <tr className="bg-neutral-50">
-                  <td colSpan={16} className="py-1.5 pr-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  <td colSpan={15} className="py-1.5 pr-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
                     {categoriaAtletaLabel(grupo.categoria)} ({grupo.linhas.length})
                   </td>
                 </tr>
@@ -136,11 +120,10 @@ function TabelaBloco({
                     <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfConta)}</td>
                     <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfChavePixTipo)}</td>
                     <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfChavePix)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.empresaImagemNome)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.empresaImagemCnpj)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.empresaImagemChavePixTipo)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.empresaImagemChavePix)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{textoEvolucoes(evolucoesDoContrato(l.contrato.id, evolucoes))}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemNome, l.atleta.recebeComoPj)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemCnpj, l.atleta.recebeComoPj)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemChavePixTipo, l.atleta.recebeComoPj)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemChavePix, l.atleta.recebeComoPj)}</td>
                     <td className="py-2 pr-3 text-right">
                       <form action={criarExcecao}>
                         <input type="hidden" name="atletaId" value={l.atleta.id} />
@@ -172,7 +155,7 @@ export default async function RelacaoFormacaoProfissionalPage() {
   const supabase = createClient();
   if (!(await isMaster(supabase))) redirect("/base");
 
-  const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }, { data: evolucoesData }] = await Promise.all([
+  const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }] = await Promise.all([
     supabase
       .from("atletas")
       // String literal única (sem concatenação) de propósito: `+` entre strings faz o TS inferir
@@ -185,7 +168,6 @@ export default async function RelacaoFormacaoProfissionalPage() {
       .order("nome_completo", { ascending: true }),
     supabase.from("atleta_contratos").select("*").eq("vigente", true),
     supabase.from("atleta_relacao_formacao_profissional_excecoes").select("*"),
-    supabase.from("atleta_contrato_evolucao_salarial").select("*"),
   ]);
 
   type AtletaCampos = Pick<
@@ -212,7 +194,6 @@ export default async function RelacaoFormacaoProfissionalPage() {
   const atletas = (atletasData ?? []) as AtletaCampos[];
   const contratos = (contratosData ?? []) as AtletaContratoRow[];
   const excecoes = (excecoesData ?? []) as AtletaRelacaoFormacaoProfissionalExcecaoRow[];
-  const evolucoes = (evolucoesData ?? []) as AtletaContratoEvolucaoSalarialRow[];
 
   const contratoPorAtleta = new Map(contratos.map((c) => [c.atleta_id, c]));
   const todosParaRelacao: AtletaParaRelacao[] = atletas.map((a) => ({
@@ -268,8 +249,8 @@ export default async function RelacaoFormacaoProfissionalPage() {
       </div>
 
       <div className="mt-6 space-y-4">
-        <TabelaBloco titulo="Formação" linhas={formacao} evolucoes={evolucoes} />
-        <TabelaBloco titulo="Profissional" linhas={profissional} evolucoes={evolucoes} />
+        <TabelaBloco titulo="Formação" linhas={formacao} />
+        <TabelaBloco titulo="Profissional" linhas={profissional} />
       </div>
 
       {semContrato.length > 0 ? (

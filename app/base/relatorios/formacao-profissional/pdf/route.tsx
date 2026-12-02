@@ -9,7 +9,6 @@ import { isMaster } from "@/lib/auth/role";
 import { RelacaoFormacaoProfissionalDocument } from "@/lib/pdf/relacao-formacao-profissional-document";
 import { agruparPorBloco, calcularListaFinal, type AtletaParaRelacao, type ExcecaoRelacao } from "@/lib/futebol/relacao-formacao-profissional";
 import type {
-  AtletaContratoEvolucaoSalarialRow,
   AtletaContratoRow,
   AtletaRelacaoFormacaoProfissionalExcecaoRow,
   AtletaRow,
@@ -27,7 +26,7 @@ export async function GET() {
     return NextResponse.json({ error: "Não autorizado." }, { status: 403 });
   }
 
-  const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }, { data: evolucoesData }] = await Promise.all([
+  const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }] = await Promise.all([
     supabase
       .from("atletas")
       // String literal única (sem concatenação) de propósito: `+` entre strings faz o TS inferir
@@ -39,7 +38,6 @@ export async function GET() {
       ),
     supabase.from("atleta_contratos").select("*").eq("vigente", true),
     supabase.from("atleta_relacao_formacao_profissional_excecoes").select("*"),
-    supabase.from("atleta_contrato_evolucao_salarial").select("*"),
   ]);
 
   type AtletaCampos = Pick<
@@ -66,7 +64,6 @@ export async function GET() {
   const atletas = (atletasData ?? []) as AtletaCampos[];
   const contratos = (contratosData ?? []) as AtletaContratoRow[];
   const excecoes = (excecoesData ?? []) as AtletaRelacaoFormacaoProfissionalExcecaoRow[];
-  const evolucoes = (evolucoesData ?? []) as AtletaContratoEvolucaoSalarialRow[];
 
   const contratoPorAtleta = new Map(contratos.map((c) => [c.atleta_id, c]));
   const todosParaRelacao: AtletaParaRelacao[] = atletas.map((a) => ({
@@ -103,7 +100,6 @@ export async function GET() {
       juventusLogoSrc={juventusLogoSrc}
       formacao={formacao}
       profissional={profissional}
-      evolucoes={evolucoes}
       geradoEm={new Date()}
     />,
   );
