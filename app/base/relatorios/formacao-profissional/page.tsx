@@ -3,16 +3,25 @@ import { AppShell } from "@/components/app-shell";
 import { createClient } from "@/lib/supabase/server";
 import { isMaster } from "@/lib/auth/role";
 import { ATLETA_BASE_TIPO_CONTRATO_OPTIONS } from "@/lib/validation/schemas";
+import { categoriaAtletaLabel } from "@/lib/auth/categorias-base";
 import {
   agruparPorBloco,
+  agruparPorCategoria,
   atletasSemContratoParaAviso,
   calcularListaFinal,
+  evolucoesDoContrato,
   valorTotalContrato,
   type AtletaParaRelacao,
   type ExcecaoRelacao,
   type LinhaRelacao,
 } from "@/lib/futebol/relacao-formacao-profissional";
-import type { AtletaContratoRow, AtletaRelacaoFormacaoProfissionalExcecaoRow, AtletaRow } from "@/lib/supabase/types";
+import type {
+  AtletaContratoEvolucaoSalarialRow,
+  AtletaContratoRow,
+  AtletaRelacaoFormacaoProfissionalExcecaoRow,
+  AtletaRow,
+  RubricaContrato,
+} from "@/lib/supabase/types";
 import { criarExcecao, removerExcecao } from "./actions";
 import { AdicionarExcecaoForm, type AtletaCandidato } from "./adicionar-excecao-form";
 
@@ -30,7 +39,49 @@ function tipoContratoLabel(valor: string): string {
   return ATLETA_BASE_TIPO_CONTRATO_OPTIONS.find((o) => o.value === valor)?.label ?? valor;
 }
 
-function TabelaBloco({ titulo, linhas }: { titulo: string; linhas: LinhaRelacao[] }) {
+function campo(valor: string | null): string {
+  return valor && valor.trim() !== "" ? valor : "—";
+}
+
+const RUBRICA_LABEL: Record<RubricaContrato, string> = {
+  salario_ctps: "Salário CTPS",
+  direito_imagem: "Direito de Imagem",
+  bonificacao: "Bonificação",
+  auxilio_moradia: "Auxílio Moradia",
+  outros: "Outros",
+};
+
+/** Texto da coluna "Observação" — lista as mudanças futuras de rubrica já agendadas pro contrato
+ * (ver `evolucoesDoContrato`). Pedido do Mateus em 26/11/2026 pra aparecer nos dois blocos (não só
+ * Profissional): contratos de Formação na prática não costumam ter evolução lançada (usam `bolsa_
+ * aprendizagem`, fora de `RubricaContrato`), mas a coluna funciona igual se um dia alguém lançar. */
+function textoEvolucoes(evolucoes: AtletaContratoEvolucaoSalarialRow[]): string {
+  if (evolucoes.length === 0) return "—";
+  return evolucoes.map((e) => `${formatData(e.data_vigencia)}: ${RUBRICA_LABEL[e.rubrica]} → ${formatMoeda(e.novo_valor)}`).join("; ");
+}
+
+/**
+ * Colunas de dados bancários/categoria/observação — pedido do Mateus em 26/11/2026 (ver print da
+ * tela que ele mandou): categoria do atleta, cada informação da conta PF e da conta PJ numa coluna
+ * própria (não combinadas num texto só) e, por último, a "Observação" com a evolução salarial já
+ * agendada pro contrato (ver `textoEvolucoes` acima). Desde 02/12/2026 (pedido do Mateus, documento
+ * que vai pro financeiro) cada bloco vem separado em sub-grupos por categoria (ver
+ * `agruparPorCategoria`) — ex.: "Profissional" pode ter atletas marcados como categoria Profissional
+ * e também algum Sub-20/Sub-17 com contrato Definitivo/Empréstimo mas categoria ainda não
+ * atualizada no cadastro.
+ */
+function TabelaBloco({
+  titulo,
+  linhas,
+  evolucoes,
+}: {
+  titulo: string;
+  linhas: LinhaRelacao[];
+  /** Todas as evoluções salariais já lançadas no sistema — filtra pelo `contrato_id` de cada linha
+   * na hora de montar a coluna "Observação" (ver `evolucoesDoContrato`). */
+  evolucoes: AtletaContratoEvolucaoSalarialRow[];
+}) {
+  const grupos = agruparPorCategoria(linhas);
   return (
     <div className="card p-4">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-grena">
@@ -40,40 +91,69 @@ function TabelaBloco({ titulo, linhas }: { titulo: string; linhas: LinhaRelacao[
         <p className="mt-2 text-sm text-neutral-400">Nenhum atleta nesta relação.</p>
       ) : (
         <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[1800px] text-sm">
             <thead>
               <tr className="border-b border-neutral-200 text-left text-xs font-semibold uppercase text-neutral-500">
                 <th className="py-2 pr-3">Nome</th>
+                <th className="py-2 pr-3">Categoria</th>
                 <th className="py-2 pr-3">Tipo de contrato</th>
                 <th className="py-2 pr-3">Vigência</th>
                 <th className="py-2 pr-3">Valor total</th>
+                <th className="py-2 pr-3">Banco (PF)</th>
+                <th className="py-2 pr-3">Agência (PF)</th>
+                <th className="py-2 pr-3">Conta (PF)</th>
+                <th className="py-2 pr-3">Tipo Chave PIX (PF)</th>
+                <th className="py-2 pr-3">Chave PIX (PF)</th>
+                <th className="py-2 pr-3">Empresa (PJ)</th>
+                <th className="py-2 pr-3">CNPJ (PJ)</th>
+                <th className="py-2 pr-3">Tipo Chave PIX (PJ)</th>
+                <th className="py-2 pr-3">Chave PIX (PJ)</th>
+                <th className="py-2 pr-3">Observação</th>
                 <th className="py-2 pr-3" />
               </tr>
             </thead>
-            <tbody>
-              {linhas.map((l) => (
-                <tr key={l.atleta.id} className="border-b border-neutral-100">
-                  <td className="py-2 pr-3 font-medium text-neutral-800">{l.atleta.nomeCompleto}</td>
-                  <td className="py-2 pr-3 text-neutral-600">
-                    {tipoContratoLabel(l.contrato.tipo_contrato)}
-                    {l.contrato.tipo_contrato === "emprestimo" && l.contrato.clube_origem ? ` (${l.contrato.clube_origem})` : ""}
-                  </td>
-                  <td className="py-2 pr-3 text-neutral-600">
-                    {formatData(l.contrato.vigencia_inicio)} – {formatData(l.contrato.vigencia_fim)}
-                  </td>
-                  <td className="py-2 pr-3 text-neutral-600">{formatMoeda(valorTotalContrato(l.contrato))}</td>
-                  <td className="py-2 pr-3 text-right">
-                    <form action={criarExcecao}>
-                      <input type="hidden" name="atletaId" value={l.atleta.id} />
-                      <input type="hidden" name="tipo" value="excluir" />
-                      <button type="submit" className="text-xs font-medium text-red-600 hover:underline">
-                        Remover da relação
-                      </button>
-                    </form>
+            {grupos.map((grupo) => (
+              <tbody key={grupo.categoria}>
+                <tr className="bg-neutral-50">
+                  <td colSpan={16} className="py-1.5 pr-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                    {categoriaAtletaLabel(grupo.categoria)} ({grupo.linhas.length})
                   </td>
                 </tr>
-              ))}
-            </tbody>
+                {grupo.linhas.map((l) => (
+                  <tr key={l.atleta.id} className="border-b border-neutral-100">
+                    <td className="py-2 pr-3 font-medium text-neutral-800">{l.atleta.nomeCompleto}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{categoriaAtletaLabel(l.atleta.categoria)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">
+                      {tipoContratoLabel(l.contrato.tipo_contrato)}
+                      {l.contrato.tipo_contrato === "emprestimo" && l.contrato.clube_origem ? ` (${l.contrato.clube_origem})` : ""}
+                    </td>
+                    <td className="py-2 pr-3 text-neutral-600">
+                      {formatData(l.contrato.vigencia_inicio)} – {formatData(l.contrato.vigencia_fim)}
+                    </td>
+                    <td className="py-2 pr-3 text-neutral-600">{formatMoeda(valorTotalContrato(l.contrato))}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfBanco)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfAgencia)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfConta)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfChavePixTipo)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfChavePix)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.empresaImagemNome)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.empresaImagemCnpj)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.empresaImagemChavePixTipo)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.empresaImagemChavePix)}</td>
+                    <td className="py-2 pr-3 text-neutral-600">{textoEvolucoes(evolucoesDoContrato(l.contrato.id, evolucoes))}</td>
+                    <td className="py-2 pr-3 text-right">
+                      <form action={criarExcecao}>
+                        <input type="hidden" name="atletaId" value={l.atleta.id} />
+                        <input type="hidden" name="tipo" value="excluir" />
+                        <button type="submit" className="text-xs font-medium text-red-600 hover:underline">
+                          Remover da relação
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </div>
       )}
@@ -92,19 +172,47 @@ export default async function RelacaoFormacaoProfissionalPage() {
   const supabase = createClient();
   if (!(await isMaster(supabase))) redirect("/base");
 
-  const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }] = await Promise.all([
+  const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }, { data: evolucoesData }] = await Promise.all([
     supabase
       .from("atletas")
-      .select("id, nome_completo, cpf, data_nascimento, status, ativo, categoria")
+      // String literal única (sem concatenação) de propósito: `+` entre strings faz o TS inferir
+      // `string` largo em vez de um tipo literal, e o `.select()` tipado do Supabase precisa do
+      // literal pra resolver as colunas — com `string` largo ele cai no tipo de erro interno
+      // `GenericStringError`, quebrando o `as AtletaCampos[]` logo abaixo (visto no tsc em 02/12/2026).
+      .select(
+        "id, nome_completo, cpf, data_nascimento, status, ativo, categoria, recebe_como_pf, pf_banco, pf_agencia, pf_conta, pf_chave_pix_tipo, pf_chave_pix, recebe_como_pj, empresa_imagem_nome, empresa_imagem_cnpj, empresa_imagem_chave_pix_tipo, empresa_imagem_chave_pix",
+      )
       .order("nome_completo", { ascending: true }),
     supabase.from("atleta_contratos").select("*").eq("vigente", true),
     supabase.from("atleta_relacao_formacao_profissional_excecoes").select("*"),
+    supabase.from("atleta_contrato_evolucao_salarial").select("*"),
   ]);
 
-  type AtletaCampos = Pick<AtletaRow, "id" | "nome_completo" | "cpf" | "data_nascimento" | "status" | "ativo" | "categoria">;
+  type AtletaCampos = Pick<
+    AtletaRow,
+    | "id"
+    | "nome_completo"
+    | "cpf"
+    | "data_nascimento"
+    | "status"
+    | "ativo"
+    | "categoria"
+    | "recebe_como_pf"
+    | "pf_banco"
+    | "pf_agencia"
+    | "pf_conta"
+    | "pf_chave_pix_tipo"
+    | "pf_chave_pix"
+    | "recebe_como_pj"
+    | "empresa_imagem_nome"
+    | "empresa_imagem_cnpj"
+    | "empresa_imagem_chave_pix_tipo"
+    | "empresa_imagem_chave_pix"
+  >;
   const atletas = (atletasData ?? []) as AtletaCampos[];
   const contratos = (contratosData ?? []) as AtletaContratoRow[];
   const excecoes = (excecoesData ?? []) as AtletaRelacaoFormacaoProfissionalExcecaoRow[];
+  const evolucoes = (evolucoesData ?? []) as AtletaContratoEvolucaoSalarialRow[];
 
   const contratoPorAtleta = new Map(contratos.map((c) => [c.atleta_id, c]));
   const todosParaRelacao: AtletaParaRelacao[] = atletas.map((a) => ({
@@ -116,6 +224,17 @@ export default async function RelacaoFormacaoProfissionalPage() {
     ativo: a.ativo,
     categoria: a.categoria,
     contratoVigente: contratoPorAtleta.get(a.id) ?? null,
+    recebeComoPf: a.recebe_como_pf,
+    pfBanco: a.pf_banco,
+    pfAgencia: a.pf_agencia,
+    pfConta: a.pf_conta,
+    pfChavePixTipo: a.pf_chave_pix_tipo,
+    pfChavePix: a.pf_chave_pix,
+    recebeComoPj: a.recebe_como_pj,
+    empresaImagemNome: a.empresa_imagem_nome,
+    empresaImagemCnpj: a.empresa_imagem_cnpj,
+    empresaImagemChavePixTipo: a.empresa_imagem_chave_pix_tipo,
+    empresaImagemChavePix: a.empresa_imagem_chave_pix,
   }));
 
   const excecoesParaLib: ExcecaoRelacao[] = excecoes.map((e) => ({ atletaId: e.atleta_id, tipo: e.tipo }));
@@ -149,8 +268,8 @@ export default async function RelacaoFormacaoProfissionalPage() {
       </div>
 
       <div className="mt-6 space-y-4">
-        <TabelaBloco titulo="Formação" linhas={formacao} />
-        <TabelaBloco titulo="Profissional" linhas={profissional} />
+        <TabelaBloco titulo="Formação" linhas={formacao} evolucoes={evolucoes} />
+        <TabelaBloco titulo="Profissional" linhas={profissional} evolucoes={evolucoes} />
       </div>
 
       {semContrato.length > 0 ? (

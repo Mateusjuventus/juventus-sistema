@@ -28,13 +28,41 @@ export async function GET() {
   }
 
   const [{ data: atletasData }, { data: contratosData }, { data: excecoesData }, { data: evolucoesData }] = await Promise.all([
-    supabase.from("atletas").select("id, nome_completo, cpf, data_nascimento, status, ativo, categoria"),
+    supabase
+      .from("atletas")
+      // String literal única (sem concatenação) de propósito: `+` entre strings faz o TS inferir
+      // `string` largo em vez de um tipo literal, e o `.select()` tipado do Supabase precisa do
+      // literal pra resolver as colunas — com `string` largo ele cai no tipo de erro interno
+      // `GenericStringError`, quebrando o `as AtletaCampos[]` logo abaixo (visto no tsc em 02/12/2026).
+      .select(
+        "id, nome_completo, cpf, data_nascimento, status, ativo, categoria, recebe_como_pf, pf_banco, pf_agencia, pf_conta, pf_chave_pix_tipo, pf_chave_pix, recebe_como_pj, empresa_imagem_nome, empresa_imagem_cnpj, empresa_imagem_chave_pix_tipo, empresa_imagem_chave_pix",
+      ),
     supabase.from("atleta_contratos").select("*").eq("vigente", true),
     supabase.from("atleta_relacao_formacao_profissional_excecoes").select("*"),
     supabase.from("atleta_contrato_evolucao_salarial").select("*"),
   ]);
 
-  type AtletaCampos = Pick<AtletaRow, "id" | "nome_completo" | "cpf" | "data_nascimento" | "status" | "ativo" | "categoria">;
+  type AtletaCampos = Pick<
+    AtletaRow,
+    | "id"
+    | "nome_completo"
+    | "cpf"
+    | "data_nascimento"
+    | "status"
+    | "ativo"
+    | "categoria"
+    | "recebe_como_pf"
+    | "pf_banco"
+    | "pf_agencia"
+    | "pf_conta"
+    | "pf_chave_pix_tipo"
+    | "pf_chave_pix"
+    | "recebe_como_pj"
+    | "empresa_imagem_nome"
+    | "empresa_imagem_cnpj"
+    | "empresa_imagem_chave_pix_tipo"
+    | "empresa_imagem_chave_pix"
+  >;
   const atletas = (atletasData ?? []) as AtletaCampos[];
   const contratos = (contratosData ?? []) as AtletaContratoRow[];
   const excecoes = (excecoesData ?? []) as AtletaRelacaoFormacaoProfissionalExcecaoRow[];
@@ -50,6 +78,17 @@ export async function GET() {
     ativo: a.ativo,
     categoria: a.categoria,
     contratoVigente: contratoPorAtleta.get(a.id) ?? null,
+    recebeComoPf: a.recebe_como_pf,
+    pfBanco: a.pf_banco,
+    pfAgencia: a.pf_agencia,
+    pfConta: a.pf_conta,
+    pfChavePixTipo: a.pf_chave_pix_tipo,
+    pfChavePix: a.pf_chave_pix,
+    recebeComoPj: a.recebe_como_pj,
+    empresaImagemNome: a.empresa_imagem_nome,
+    empresaImagemCnpj: a.empresa_imagem_cnpj,
+    empresaImagemChavePixTipo: a.empresa_imagem_chave_pix_tipo,
+    empresaImagemChavePix: a.empresa_imagem_chave_pix,
   }));
 
   const excecoesParaLib: ExcecaoRelacao[] = excecoes.map((e) => ({ atletaId: e.atleta_id, tipo: e.tipo }));

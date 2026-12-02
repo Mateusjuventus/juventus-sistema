@@ -1,5 +1,6 @@
 import type { AtletaContratoRow, AtletaContratoEvolucaoSalarialRow } from "@/lib/supabase/types";
 import { atletaVisivelPorAtivo } from "./atletas-filtro";
+import { CATEGORIAS_ATLETA } from "@/lib/auth/categorias-base";
 
 /**
  * Lógica pura (sem Supabase) da Relação de Atletas (Formação e Profissional) pro Financeiro/
@@ -21,6 +22,21 @@ export interface AtletaParaRelacao {
   ativo: boolean;
   categoria: string;
   contratoVigente: AtletaContratoRow | null;
+  /** Dados de pagamento do atleta (ver 0163_atletas_dados_pagamento_pf_pj.sql) — pedido do Mateus em
+   * 26/11/2026 pra aparecer na Relação (tela/PDF/Excel), uma coluna por informação da conta. PF e PJ
+   * são independentes (podem estar as duas marcadas); cada atleta normalmente só preenche um dos
+   * dois blocos. */
+  recebeComoPf: boolean;
+  pfBanco: string | null;
+  pfAgencia: string | null;
+  pfConta: string | null;
+  pfChavePixTipo: string | null;
+  pfChavePix: string | null;
+  recebeComoPj: boolean;
+  empresaImagemNome: string | null;
+  empresaImagemCnpj: string | null;
+  empresaImagemChavePixTipo: string | null;
+  empresaImagemChavePix: string | null;
 }
 
 export type TipoExcecao = "incluir" | "excluir";
@@ -101,9 +117,36 @@ export function atletasSemContratoParaAviso(lista: AtletaParaRelacao[]): AtletaP
   return lista.filter((a) => a.contratoVigente == null);
 }
 
-/** Mudanças futuras agendadas de qualquer rubrica pra um contrato, ordenadas por data — ver spec:
- * só mostrado no bloco Profissional. Mostra TODAS as mudanças futuras agendadas (não só a próxima),
- * uma por linha. */
+export interface GrupoPorCategoria {
+  categoria: string;
+  linhas: LinhaRelacao[];
+}
+
+/** Separa as linhas de um bloco (Formação ou Profissional) em sub-grupos pela `categoria` do
+ * atleta, na ordem canônica de `CATEGORIAS_ATLETA` (Profissional primeiro, depois Sub-20 até
+ * Sub-11) — pedido do Mateus em 02/12/2026 pro documento que vai pro financeiro ficar "separado e
+ * agrupado por categoria" nos dois blocos. Dentro de cada grupo a ordem de `linhas` é preservada
+ * (já vem por nome de `agruparPorBloco`), então não precisa reordenar aqui. Categorias sem nenhuma
+ * linha simplesmente não aparecem (sem grupo vazio sobrando no meio do documento). */
+export function agruparPorCategoria(linhas: LinhaRelacao[]): GrupoPorCategoria[] {
+  const porCategoria = new Map<string, LinhaRelacao[]>();
+  for (const l of linhas) {
+    const grupo = porCategoria.get(l.atleta.categoria);
+    if (grupo) {
+      grupo.push(l);
+    } else {
+      porCategoria.set(l.atleta.categoria, [l]);
+    }
+  }
+  return CATEGORIAS_ATLETA.map((c) => c.value)
+    .filter((categoria) => porCategoria.has(categoria))
+    .map((categoria) => ({ categoria, linhas: porCategoria.get(categoria)! }));
+}
+
+/** Mudanças futuras agendadas de qualquer rubrica pra um contrato, ordenadas por data — usado na
+ * coluna "Observação" (tela/PDF/Excel), comum aos dois blocos desde 26/11/2026 (Formação
+ * normalmente não tem nenhuma, já que usa `bolsa_aprendizagem`, fora de `RubricaContrato`). Mostra
+ * TODAS as mudanças futuras agendadas (não só a próxima), uma por linha. */
 export function evolucoesDoContrato(
   contratoId: string,
   todasEvolucoes: AtletaContratoEvolucaoSalarialRow[],

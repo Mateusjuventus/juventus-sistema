@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agruparPorBloco,
+  agruparPorCategoria,
   atletaEhCandidatoAutomatico,
   atletasSemContratoParaAviso,
   calcularListaFinal,
@@ -50,6 +51,17 @@ function atleta(overrides: Partial<AtletaParaRelacao> = {}): AtletaParaRelacao {
     ativo: true,
     categoria: "sub17",
     contratoVigente: contrato(),
+    recebeComoPf: false,
+    pfBanco: null,
+    pfAgencia: null,
+    pfConta: null,
+    pfChavePixTipo: null,
+    pfChavePix: null,
+    recebeComoPj: false,
+    empresaImagemNome: null,
+    empresaImagemCnpj: null,
+    empresaImagemChavePixTipo: null,
+    empresaImagemChavePix: null,
     ...overrides,
   };
 }
@@ -150,6 +162,26 @@ describe("agruparPorBloco", () => {
     const { formacao, profissional } = agruparPorBloco(lista);
     expect(formacao).toEqual([]);
     expect(profissional).toEqual([]);
+  });
+});
+
+describe("agruparPorCategoria", () => {
+  it("separa em grupos na ordem canônica (Profissional, depois Sub-20 a Sub-11) e ignora categoria sem ninguém", () => {
+    const lista = [
+      atleta({ id: "a1", nomeCompleto: "Ana", categoria: "sub11" }),
+      atleta({ id: "a2", nomeCompleto: "Beto", categoria: "profissional" }),
+      atleta({ id: "a3", nomeCompleto: "Caio", categoria: "sub20" }),
+      atleta({ id: "a4", nomeCompleto: "Duda", categoria: "sub20" }),
+    ];
+    const { formacao, profissional } = agruparPorBloco(lista);
+    const linhas = [...formacao, ...profissional];
+    const grupos = agruparPorCategoria(linhas);
+    expect(grupos.map((g) => g.categoria)).toEqual(["profissional", "sub20", "sub11"]);
+    expect(grupos.find((g) => g.categoria === "sub20")?.linhas.map((l) => l.atleta.nomeCompleto)).toEqual(["Caio", "Duda"]);
+  });
+
+  it("lista vazia não gera nenhum grupo", () => {
+    expect(agruparPorCategoria([])).toEqual([]);
   });
 });
 
