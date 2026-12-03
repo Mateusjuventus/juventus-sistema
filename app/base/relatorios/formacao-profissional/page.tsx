@@ -110,6 +110,13 @@ function TabelaBloco({
   // colunas somem da tabela inteira, não só da célula.
   const temPj = linhas.some((l) => l.atleta.recebeComoPj);
   const colSpanDivisoria = temPj ? 15 : 11;
+  // Pedido do Mateus em 03/12/2026: a tela já agrupava por categoria, mas não mostrava nenhuma soma
+  // — a mesma soma por categoria + total geral do bloco inteiro que já tinha sido adicionada ao PDF
+  // (ver `TabelaBloco` em lib/pdf/relacao-formacao-profissional-document.tsx). Cada linha de
+  // subtotal/total geral abaixo repete a mesma quantidade de `<td>` de uma linha normal (10 campos +
+  // as 4 de PJ quando `temPj` + a coluna de ação), só preenchendo Nome e Valor total — o resto fica
+  // em branco, pra manter as colunas alinhadas sem precisar de colSpan.
+  const totalGeral = linhas.reduce((soma, l) => soma + valorTotalContrato(l.contrato), 0);
   return (
     <div className="card p-4">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-grena">
@@ -143,7 +150,9 @@ function TabelaBloco({
                 <th className="py-2 pr-3" />
               </tr>
             </thead>
-            {grupos.map((grupo) => (
+            {grupos.map((grupo) => {
+              const subtotal = grupo.linhas.reduce((soma, l) => soma + valorTotalContrato(l.contrato), 0);
+              return (
               <tbody key={grupo.categoria}>
                 <tr className="bg-neutral-50">
                   <td colSpan={colSpanDivisoria} className="py-1.5 pr-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
@@ -186,8 +195,53 @@ function TabelaBloco({
                     </td>
                   </tr>
                 ))}
+                <tr className="border-b border-neutral-100 text-xs italic text-neutral-500">
+                  <td className="py-1.5 pr-3 font-medium">Subtotal — {categoriaAtletaLabel(grupo.categoria)}</td>
+                  <td className="py-1.5 pr-3" />
+                  <td className="py-1.5 pr-3" />
+                  <td className="py-1.5 pr-3" />
+                  <td className="py-1.5 pr-3 font-semibold">{formatMoeda(subtotal)}</td>
+                  <td className="py-1.5 pr-3" />
+                  <td className="py-1.5 pr-3" />
+                  <td className="py-1.5 pr-3" />
+                  <td className="py-1.5 pr-3" />
+                  <td className="py-1.5 pr-3" />
+                  {temPj ? (
+                    <>
+                      <td className="py-1.5 pr-3" />
+                      <td className="py-1.5 pr-3" />
+                      <td className="py-1.5 pr-3" />
+                      <td className="py-1.5 pr-3" />
+                    </>
+                  ) : null}
+                  <td className="py-1.5 pr-3" />
+                </tr>
               </tbody>
-            ))}
+              );
+            })}
+            <tbody>
+              <tr className="border-t-2 border-grena bg-neutral-50 text-xs font-semibold uppercase text-grena-escuro">
+                <td className="py-2 pr-3">Total geral</td>
+                <td className="py-2 pr-3" />
+                <td className="py-2 pr-3" />
+                <td className="py-2 pr-3" />
+                <td className="py-2 pr-3">{formatMoeda(totalGeral)}</td>
+                <td className="py-2 pr-3" />
+                <td className="py-2 pr-3" />
+                <td className="py-2 pr-3" />
+                <td className="py-2 pr-3" />
+                <td className="py-2 pr-3" />
+                {temPj ? (
+                  <>
+                    <td className="py-2 pr-3" />
+                    <td className="py-2 pr-3" />
+                    <td className="py-2 pr-3" />
+                    <td className="py-2 pr-3" />
+                  </>
+                ) : null}
+                <td className="py-2 pr-3" />
+              </tr>
+            </tbody>
           </table>
         </div>
       )}

@@ -1,44 +1,10 @@
 import React from "react";
 import { Document, Page, Text, View, Image, StyleSheet } from "@react-pdf/renderer";
 import { CORES, DepartamentoEyebrow, DocumentoFooter, formatDataBr, sharedStyles, type LogoSrc } from "./logistica-shared";
-import { categoriaAtletaLabel } from "@/lib/auth/categorias-base";
-import { agruparPorCategoria, type AtletaParaRelacao, type LinhaRelacao } from "@/lib/futebol/relacao-formacao-profissional";
-import { ATLETA_BASE_TIPO_CONTRATO_OPTIONS, STAFF_CHAVE_PIX_TIPOS } from "@/lib/validation/schemas";
-import { formatCPF } from "@/lib/validation/cpf";
-
-/**
- * Relação de Atletas (Formação e Profissional) pro Financeiro/Controladoria — ver
- * docs/superpowers/specs/2026-11-26-relacao-formacao-profissional-design.md. Duas tabelas de
- * colunas FIXAS (diferente de `relatorio-avulso-document.tsx`/`relacao-atletas-base-document.tsx`,
- * cujas colunas são escolhidas pelo usuário) — por isso landscape direto, sem a lógica de
- * `decidirOrientacao`.
- *
- * Desde 02/12/2026 (pedido do Mateus, documento que vai pro financeiro): dentro de cada bloco, as
- * linhas vêm separadas em sub-grupos por categoria (ver `agruparPorCategoria`, `TabelaBloco` abaixo)
- * e a Formação deixou de detalhar as 5 rubricas (Salário CTPS etc.) — mostra só "Valor Total" (ver
- * `COLUNAS_FORMACAO` vs. `COLUNAS_PROFISSIONAL`).
- *
- * Mesma data, 2ª rodada de ajuste (Mateus viu o PDF de verdade e mandou print): a coluna
- * "Observação" saiu de vez (não ficou sendo usada na prática) e "Dados de pagamento" deixou de ser
- * um texto só (`PF: Banco, Ag X, Cc Y · PIX (tipo): chave` tudo junto, ver versão anterior deste
- * arquivo) — virou colunas de verdade, como a tela/Excel já fazem (ver `page.tsx`/`export/
- * route.ts`). Em A4 paisagem não cabem as mesmas 9 colunas separadas que a tela/Excel usam sem ficar
- * ilegível, então aqui PF e PJ ficam cada um com 2 colunas (identificação bancária + chave PIX) em
- * vez de 9 — o suficiente pra não misturar mais PF e PJ no mesmo texto, sem estourar a largura da
- * página. A Profissional (16 colunas ao todo, o dobro da Formação) usa fonte um pouco menor
- * (`compacto` em `TabelaBloco`) e cabeçalhos abreviados (Categ., Nasc., Contrato, Bonif., Dir.
- * Imagem...) — um rótulo por extenso numa coluna estreita foi exatamente o que vazava por cima da
- * coluna vizinha antes ("CATEGORIAICPF", "BONIFICAÇÃAUXÍLIO" no print que o Mateus mandou).
- *
- * 03/12/2026 (3ª rodada): as colunas de PJ (Empresa/CNPJ, Chave PIX) só aparecem na tabela quando
- * pelo menos um atleta do bloco recebe como PJ (ver `temPj`/`colunasVisiveis`) — do contrário
- * ficavam em branco mas continuavam reservando largura, como uma faixa vazia no meio da página.
- * Cada tabela ganhou um subtotal de "Valor Total" por categoria e um total geral no fim (ver
- * `subtotalRow`/`totalGeralRow`). E a função que inseria um espaço de largura zero pra forçar
- * quebra de linha em chave PIX aleatória/e-mail comprido foi removida — a fonte Helvetica do PDF
- * não tem esse glyph e alguns leitores de PDF (o do Mateus incluso) renderizavam um espaço visível
- * no meio de CPF/conta/telefone, parecendo erro de digitação (ver nota antes de `textoBancoPf`).
- */
+import { categoriaAtletaLabel } from "../auth/categorias-base";
+import { agruparPorCategoria, type AtletaParaRelacao, type LinhaRelacao } from "../futebol/relacao-formacao-profissional";
+import { ATLETA_BASE_TIPO_CONTRATO_OPTIONS, STAFF_CHAVE_PIX_TIPOS } from "../validation/schemas";
+import { formatCPF } from "../validation/cpf";
 
 function formatMoeda(valor: number): string {
   return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -75,33 +41,66 @@ function pixTipoLabel(valor: string | null): string | null {
 // `COLUNAS_FORMACAO`/`COLUNAS_PROFISSIONAL`), isso vaza pra margem em branco da página, não por
 // cima de outra coluna — o mesmo raciocínio já aceito pro e-mail longo antes dessa mudança.
 
-/** "Banco" numa linha, "Agência" e "Conta" cada um na sua — pedido do Mateus em 03/12/2026 (ele viu
- * "Ag 0001 · Cc 94660277-3" junto numa linha só e achou que ainda tava "tudo junto"): agora cada
- * dado fica no seu próprio bloco/linha dentro da célula, igual o Empresa/CNPJ do PJ logo abaixo. */
+/** Pedido do Mateus em 03/12/2026 (2ª vez no mesmo dia): ele mandou print do PDF de verdade e viu
+ * Banco/Agência/Conta ainda em 3 linhas dentro de UMA coluna só ("Dados Bancários (PF)") — achou que
+ * "continua numa lista". Queria mesmo colunas separadas de verdade, igual a tela e o Excel já fazem:
+ * Banco, Agência, Conta, Tipo Chave PIX e Chave PIX como 5 colunas distintas do PF; Empresa, CNPJ,
+ * Tipo Chave PIX e Chave PIX como 4 colunas do PJ. As antigas `textoBancoPf`/`textoPixPf`/
+ * `textoEmpresaPj`/`textoPixPj` (que combinavam vários campos numa string só, com quebra de linha
+ * manual) saem; cada campo agora tem sua própria função de valor único, usada pela sua própria
+ * coluna. Isso quase dobra o número de colunas da tabela (Formação: 7 → até 16 com PJ; Profissional,
+ * que já tinha as 5 rubricas: 12 → até 21 com PJ) — por isso as larguras de coluna e a fonte do
+ * cabeçalho/célula passaram a ser escolhidas dinamicamente pelo número de colunas visíveis em cada
+ * bloco (ver `TabelaBloco` e os estilos `*Mini`/`*Nano` abaixo), não só por "Formação vs.
+ * Profissional" como antes.
+ *
+ * "—" marca um dado de PF que falta apesar de se aplicar (ex: recebe como PF mas sem banco
+ * cadastrado ainda); "" (vazio) marca o que nem se aplica — mesma regra de sempre (pedido do Mateus
+ * em 02/12/2026) pro PJ: quem não recebe como PJ não mostra nada nessas colunas, nem um traço, já
+ * que a imensa maioria dos atletas só tem PF. */
 function textoBancoPf(atleta: AtletaParaRelacao): string {
   if (!atleta.recebeComoPf) return "—";
-  return `${atleta.pfBanco ?? "—"}\nAg: ${atleta.pfAgencia ?? "—"}\nCc: ${atleta.pfConta ?? "—"}`;
+  return atleta.pfBanco ?? "—";
 }
 
-function textoPixPf(atleta: AtletaParaRelacao): string {
-  if (!atleta.recebeComoPf || !atleta.pfChavePix) return "—";
-  const tipo = pixTipoLabel(atleta.pfChavePixTipo);
-  return tipo ? `${tipo}: ${atleta.pfChavePix}` : atleta.pfChavePix;
+function textoAgenciaPf(atleta: AtletaParaRelacao): string {
+  if (!atleta.recebeComoPf) return "—";
+  return atleta.pfAgencia ?? "—";
 }
 
-// "—" marca um dado que falta apesar de se aplicar (ex: PJ marcado mas CNPJ ainda não preenchido);
-// "" (vazio) marca o que nem se aplica — pedido do Mateus em 02/12/2026: quem não recebe como PJ
-// não precisa mostrar nada nessa área, nem um traço, já que a imensa maioria dos atletas só tem PF.
+function textoContaPf(atleta: AtletaParaRelacao): string {
+  if (!atleta.recebeComoPf) return "—";
+  return atleta.pfConta ?? "—";
+}
+
+function textoTipoPixPf(atleta: AtletaParaRelacao): string {
+  if (!atleta.recebeComoPf) return "—";
+  return pixTipoLabel(atleta.pfChavePixTipo) ?? "—";
+}
+
+function textoChavePixPf(atleta: AtletaParaRelacao): string {
+  if (!atleta.recebeComoPf) return "—";
+  return atleta.pfChavePix ?? "—";
+}
+
 function textoEmpresaPj(atleta: AtletaParaRelacao): string {
   if (!atleta.recebeComoPj) return "";
-  return `${atleta.empresaImagemNome ?? "—"}\n${atleta.empresaImagemCnpj ?? "—"}`;
+  return atleta.empresaImagemNome ?? "—";
 }
 
-function textoPixPj(atleta: AtletaParaRelacao): string {
+function textoCnpjPj(atleta: AtletaParaRelacao): string {
   if (!atleta.recebeComoPj) return "";
-  if (!atleta.empresaImagemChavePix) return "—";
-  const tipo = pixTipoLabel(atleta.empresaImagemChavePixTipo);
-  return tipo ? `${tipo}: ${atleta.empresaImagemChavePix}` : atleta.empresaImagemChavePix;
+  return atleta.empresaImagemCnpj ?? "—";
+}
+
+function textoTipoPixPj(atleta: AtletaParaRelacao): string {
+  if (!atleta.recebeComoPj) return "";
+  return pixTipoLabel(atleta.empresaImagemChavePixTipo) ?? "—";
+}
+
+function textoChavePixPj(atleta: AtletaParaRelacao): string {
+  if (!atleta.recebeComoPj) return "";
+  return atleta.empresaImagemChavePix ?? "—";
 }
 
 const styles = StyleSheet.create({
@@ -143,12 +142,20 @@ const styles = StyleSheet.create({
   headerCell: { fontSize: 6.5, fontWeight: 700, color: "#525252", textTransform: "uppercase", lineHeight: 1.25 },
   cell: { fontSize: 7.5, color: "#262626", lineHeight: 1.3 },
   cellNome: { fontSize: 8, fontWeight: 700, color: "#1f1f1f" },
-  // Profissional tem o dobro de colunas da Formação (16 vs 11, ver `COLUNAS_PROFISSIONAL`) — fonte
-  // um pouco menor só nessa tabela pra cada coluna estreita caber seu valor sem invadir a vizinha,
-  // em vez de apertar ainda mais as larguras a ponto de "R$ 12.000,00" não caber em nenhuma delas.
+  // A partir de 03/12/2026 a tabela com dados de pagamento totalmente separados em colunas (ver nota
+  // acima de `textoBancoPf`) pode chegar a 21 colunas (Profissional + PJ) — por isso agora há 4
+  // "tamanhos" de fonte, não só 2: normal (<=11 colunas, hoje nunca usado nessas duas tabelas, mas
+  // mantido como piso de legibilidade), compacta (12-14), mini (15-18) e nano (19+). `TabelaBloco`
+  // escolhe entre eles pelo número de colunas realmente visíveis naquele bloco (com ou sem PJ).
   headerCellCompacta: { fontSize: 5.8, fontWeight: 700, color: "#525252", textTransform: "uppercase", lineHeight: 1.2 },
   cellCompacta: { fontSize: 6.6, color: "#262626", lineHeight: 1.25 },
   cellNomeCompacta: { fontSize: 7, fontWeight: 700, color: "#1f1f1f" },
+  headerCellMini: { fontSize: 5.2, fontWeight: 700, color: "#525252", textTransform: "uppercase", lineHeight: 1.15 },
+  cellMini: { fontSize: 6, color: "#262626", lineHeight: 1.2 },
+  cellNomeMini: { fontSize: 6.4, fontWeight: 700, color: "#1f1f1f" },
+  headerCellNano: { fontSize: 4.6, fontWeight: 700, color: "#525252", textTransform: "uppercase", lineHeight: 1.1 },
+  cellNano: { fontSize: 5.3, color: "#262626", lineHeight: 1.15 },
+  cellNomeNano: { fontSize: 5.6, fontWeight: 700, color: "#1f1f1f" },
   col: { paddingRight: 4, flexShrink: 0 },
   categoriaHeaderRow: {
     backgroundColor: "#FAFAF9",
@@ -159,7 +166,9 @@ const styles = StyleSheet.create({
   },
   categoriaHeaderText: { fontSize: 7.5, fontWeight: 700, color: "#52525b", textTransform: "uppercase", letterSpacing: 0.5 },
   // Pedido do Mateus em 03/12/2026: subtotal (soma do Valor Total) de cada categoria, e depois um
-  // total geral do bloco inteiro (Formação ou Profissional) — ver `TabelaBloco`.
+  // total geral do bloco inteiro (Formação ou Profissional) — ver `TabelaBloco`. O tamanho da fonte
+  // é ajustado dinamicamente (igual às células normais) pra não vazar nas colunas estreitas das
+  // tabelas com muitas colunas — só a cor/peso/itálico vêm fixos daqui.
   subtotalRow: {
     flexDirection: "row",
     paddingVertical: 3,
@@ -167,7 +176,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0.5,
     borderBottomColor: "#e5e5e5",
   },
-  subtotalTexto: { fontSize: 7, fontWeight: 700, color: "#52525b", fontStyle: "italic" },
+  subtotalTexto: { fontWeight: 700, color: "#52525b", fontStyle: "italic" },
   totalGeralRow: {
     flexDirection: "row",
     paddingVertical: 5,
@@ -176,7 +185,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: CORES.grena,
   },
-  totalGeralTexto: { fontSize: 8, fontWeight: 700, color: CORES.grenaEscuro, textTransform: "uppercase" },
+  totalGeralTexto: { fontWeight: 700, color: CORES.grenaEscuro, textTransform: "uppercase" },
 });
 
 interface ColunaDef {
@@ -187,91 +196,203 @@ interface ColunaDef {
 }
 
 // Larguras pensadas pra caber em A4 paisagem (841.89 - 2*32 de padding da página - 2*8 de padding
-// da linha = 761.89pt úteis, menos a folga de segurança abaixo dela pro texto não encostar na borda
-// da página). A soma de larguras de cada tabela + 4pt de `col.paddingRight` por coluna fica sempre
-// abaixo desse teto — ver comentário em cada tabela.
-const COLUNAS_FORMACAO: ColunaDef[] = [
-  { chave: "nome", label: "Nome", largura: 76, valor: (l) => l.atleta.nomeCompleto },
-  { chave: "categoria", label: "Categ.", largura: 48, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
-  { chave: "cpf", label: "CPF", largura: 56, valor: (l) => (l.atleta.cpf ? formatCPF(l.atleta.cpf) : "—") },
-  { chave: "nascimento", label: "Nasc.", largura: 42, valor: (l) => formatDataBr(l.atleta.dataNascimento) },
-  { chave: "tipo", label: "Contrato", largura: 58, valor: (l) => tipoContratoLabel(l.contrato.tipo_contrato) },
-  {
-    chave: "vigencia",
-    label: "Vigência",
-    largura: 60,
-    valor: (l) => `${formatDataBr(l.contrato.vigencia_inicio)} – ${formatDataBr(l.contrato.vigencia_fim)}`,
-  },
-  { chave: "total", label: "Valor Total", largura: 44, valor: (l) => formatMoeda(l.valorTotal) },
-  { chave: "banco_pf", label: "Dados Bancários (PF)", largura: 70, valor: (l) => textoBancoPf(l.atleta) },
-  { chave: "pix_pf", label: "Chave PIX (PF)", largura: 78, valor: (l) => textoPixPf(l.atleta) },
-  { chave: "empresa_pj", label: "Empresa / CNPJ (PJ)", largura: 74, valor: (l) => textoEmpresaPj(l.atleta) },
-  { chave: "pix_pj", label: "Chave PIX (PJ)", largura: 78, valor: (l) => textoPixPj(l.atleta) },
-];
-// 11 colunas: soma das larguras (684) + 11*4 de padding (44) = 728pt, dentro do teto de 761.89pt.
+// da linha = 761.89pt úteis). Desde 03/12/2026 (2ª rodada do mesmo dia) "Dados de pagamento" virou
+// 5 colunas de PF (Banco, Agência, Conta, Tipo Chave PIX, Chave PIX) + 4 de PJ (Empresa, CNPJ, Tipo
+// Chave PIX, Chave PIX) em vez de 2+2 combinadas — por isso essas funções recebem `temPj` e
+// retornam larguras diferentes conforme o bloco tem ou não atleta com PJ: sem PJ há bem mais espaço
+// sobrando (só 12 colunas no total), então os campos fixos e de PF ficam um pouco mais largos; com
+// PJ (16 colunas) o espaço é mais apertado. As 4 colunas de PJ só entram na lista quando `temPj` —
+// continuam não aparecendo (nem a largura reservada) quando ninguém do bloco recebe como PJ, como
+// já era desde 02/12/2026.
+function construirColunasFormacao(temPj: boolean): ColunaDef[] {
+  const fixas: ColunaDef[] = temPj
+    ? [
+        { chave: "nome", label: "Nome", largura: 50, valor: (l) => l.atleta.nomeCompleto },
+        { chave: "categoria", label: "Categ.", largura: 30, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
+        // CPF formatado ("123.456.789-00", 14 caracteres sem espaço pra quebrar linha) precisa de
+        // mais largura do que parece à primeira vista — 38pt ainda estourava pra coluna de
+        // nascimento no teste com dado real (ver `render-stress.tsx`).
+        { chave: "cpf", label: "CPF", largura: 48, valor: (l) => (l.atleta.cpf ? formatCPF(l.atleta.cpf) : "—") },
+        { chave: "nascimento", label: "Nasc.", largura: 34, valor: (l) => formatDataBr(l.atleta.dataNascimento) },
+        { chave: "tipo", label: "Contrato", largura: 34, valor: (l) => tipoContratoLabel(l.contrato.tipo_contrato) },
+        {
+          chave: "vigencia",
+          label: "Vigência",
+          largura: 38,
+          valor: (l) => `${formatDataBr(l.contrato.vigencia_inicio)} – ${formatDataBr(l.contrato.vigencia_fim)}`,
+        },
+        { chave: "total", label: "Valor Total", largura: 32, valor: (l) => formatMoeda(l.valorTotal) },
+      ]
+    : [
+        { chave: "nome", label: "Nome", largura: 72, valor: (l) => l.atleta.nomeCompleto },
+        { chave: "categoria", label: "Categ.", largura: 42, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
+        { chave: "cpf", label: "CPF", largura: 54, valor: (l) => (l.atleta.cpf ? formatCPF(l.atleta.cpf) : "—") },
+        { chave: "nascimento", label: "Nasc.", largura: 38, valor: (l) => formatDataBr(l.atleta.dataNascimento) },
+        { chave: "tipo", label: "Contrato", largura: 54, valor: (l) => tipoContratoLabel(l.contrato.tipo_contrato) },
+        {
+          chave: "vigencia",
+          label: "Vigência",
+          largura: 56,
+          valor: (l) => `${formatDataBr(l.contrato.vigencia_inicio)} – ${formatDataBr(l.contrato.vigencia_fim)}`,
+        },
+        { chave: "total", label: "Valor Total", largura: 42, valor: (l) => formatMoeda(l.valorTotal) },
+      ];
 
-// Mesmas colunas de `COLUNAS_FORMACAO`, só que com as 5 rubricas no meio (Salário CTPS, Direito de
-// Imagem, Bonificação, Auxílio Moradia e Outros) — por isso os demais campos (inclusive os de
-// pagamento) ficam mais estreitos aqui pra sobrar espaço pras rubricas, os rótulos de cabeçalho vêm
-// abreviados e a tabela inteira usa a fonte `compacto` (ver `TabelaBloco`).
-const COLUNAS_PROFISSIONAL: ColunaDef[] = [
-  { chave: "nome", label: "Nome", largura: 50, valor: (l) => l.atleta.nomeCompleto },
-  { chave: "categoria", label: "Categ.", largura: 38, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
-  { chave: "cpf", label: "CPF", largura: 48, valor: (l) => (l.atleta.cpf ? formatCPF(l.atleta.cpf) : "—") },
-  { chave: "nascimento", label: "Nasc.", largura: 34, valor: (l) => formatDataBr(l.atleta.dataNascimento) },
-  {
-    chave: "tipo",
-    label: "Contrato",
-    largura: 44,
-    valor: (l) =>
-      l.contrato.tipo_contrato === "emprestimo" && l.contrato.clube_origem
-        ? `${tipoContratoLabel(l.contrato.tipo_contrato)} (${l.contrato.clube_origem})`
-        : tipoContratoLabel(l.contrato.tipo_contrato),
-  },
-  {
-    chave: "vigencia",
-    label: "Vigência",
-    largura: 44,
-    valor: (l) => `${formatDataBr(l.contrato.vigencia_inicio)} – ${formatDataBr(l.contrato.vigencia_fim)}`,
-  },
-  { chave: "salario_ctps", label: "Sal. CTPS", largura: 36, valor: (l) => formatValorCompacto(l.contrato.salario_ctps) },
-  { chave: "direito_imagem", label: "Dir. Imagem", largura: 36, valor: (l) => formatValorCompacto(l.contrato.direito_imagem) },
-  { chave: "bonificacao", label: "Bonif.", largura: 30, valor: (l) => formatValorCompacto(l.contrato.bonificacao) },
-  { chave: "auxilio_moradia", label: "Aux. Moradia", largura: 36, valor: (l) => formatValorCompacto(l.contrato.auxilio_moradia) },
-  { chave: "outros", label: "Outros", largura: 28, valor: (l) => formatValorCompacto(l.contrato.outros) },
-  { chave: "total", label: "Total", largura: 42, valor: (l) => formatMoeda(l.valorTotal) },
-  { chave: "banco_pf", label: "Dados Bancários (PF)", largura: 52, valor: (l) => textoBancoPf(l.atleta) },
-  { chave: "pix_pf", label: "Chave PIX (PF)", largura: 58, valor: (l) => textoPixPf(l.atleta) },
-  { chave: "empresa_pj", label: "Empresa / CNPJ (PJ)", largura: 56, valor: (l) => textoEmpresaPj(l.atleta) },
-  { chave: "pix_pj", label: "Chave PIX (PJ)", largura: 58, valor: (l) => textoPixPj(l.atleta) },
-];
-// 16 colunas: soma das larguras (690) + 16*4 de padding (64) = 754pt, dentro do teto de 761.89pt.
+  const pf: ColunaDef[] = temPj
+    ? [
+        { chave: "banco_pf", label: "Banco (PF)", largura: 48, valor: (l) => textoBancoPf(l.atleta) },
+        { chave: "agencia_pf", label: "Agência (PF)", largura: 22, valor: (l) => textoAgenciaPf(l.atleta) },
+        { chave: "conta_pf", label: "Conta (PF)", largura: 32, valor: (l) => textoContaPf(l.atleta) },
+        { chave: "tipo_pix_pf", label: "Tipo Pix (PF)", largura: 30, valor: (l) => textoTipoPixPf(l.atleta) },
+        { chave: "chave_pix_pf", label: "Pix (PF)", largura: 60, valor: (l) => textoChavePixPf(l.atleta) },
+      ]
+    : [
+        { chave: "banco_pf", label: "Banco (PF)", largura: 66, valor: (l) => textoBancoPf(l.atleta) },
+        { chave: "agencia_pf", label: "Agência (PF)", largura: 30, valor: (l) => textoAgenciaPf(l.atleta) },
+        { chave: "conta_pf", label: "Conta (PF)", largura: 44, valor: (l) => textoContaPf(l.atleta) },
+        { chave: "tipo_pix_pf", label: "Tipo Pix (PF)", largura: 42, valor: (l) => textoTipoPixPf(l.atleta) },
+        { chave: "chave_pix_pf", label: "Pix (PF)", largura: 86, valor: (l) => textoChavePixPf(l.atleta) },
+      ];
+
+  const pj: ColunaDef[] = [
+    { chave: "empresa_pj", label: "Empresa (PJ)", largura: 46, valor: (l) => textoEmpresaPj(l.atleta) },
+    // CNPJ formatado ("24.610.718/0001-37", 18 caracteres sem espaço — não quebra linha) precisa de
+    // bem mais largura que o CPF (14 caracteres): 40pt ainda estourava pra coluna vizinha no teste
+    // com dado real do Mateus ("260 - Nu Pagamentos (Nubank)" / CNPJ 24.610.718/0001-37, ver
+    // `render-stress.tsx`) — tem sobra de espaço nesta tabela (Formação sem as 5 rubricas), então
+    // não precisa tirar de nenhuma outra coluna pra isso.
+    { chave: "cnpj_pj", label: "CNPJ (PJ)", largura: 56, valor: (l) => textoCnpjPj(l.atleta) },
+    { chave: "tipo_pix_pj", label: "Tipo Pix (PJ)", largura: 28, valor: (l) => textoTipoPixPj(l.atleta) },
+    { chave: "chave_pix_pj", label: "Pix (PJ)", largura: 56, valor: (l) => textoChavePixPj(l.atleta) },
+  ];
+
+  return temPj ? [...fixas, ...pf, ...pj] : [...fixas, ...pf];
+}
+
+// Mesma lógica de `construirColunasFormacao`, com as 5 rubricas no meio (Salário CTPS, Direito de
+// Imagem, Bonificação, Auxílio Moradia e Outros) — por isso os demais campos ficam mais estreitos
+// aqui pra sobrar espaço pras rubricas. Sem PJ são 17 colunas no total (12 fixas + 5 de PF); com PJ,
+// 21 — a tabela mais apertada do documento, por isso usa a fonte "nano" quando o PJ aparece.
+function construirColunasProfissional(temPj: boolean): ColunaDef[] {
+  const fixas: ColunaDef[] = temPj
+    ? [
+        { chave: "nome", label: "Nome", largura: 38, valor: (l) => l.atleta.nomeCompleto },
+        { chave: "categoria", label: "Categ.", largura: 38, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
+        // Mesmo caso do CNPJ/Total abaixo: 36pt ainda estourava pra coluna de nascimento no teste
+        // com dado real — essa é a tabela mais apertada do documento, por isso teve que vir tirando
+        // espaço de outras colunas (PF/PJ mais à frente) em vez de sobrar como na Formação.
+        { chave: "cpf", label: "CPF", largura: 44, valor: (l) => (l.atleta.cpf ? formatCPF(l.atleta.cpf) : "—") },
+        { chave: "nascimento", label: "Nasc.", largura: 30, valor: (l) => formatDataBr(l.atleta.dataNascimento) },
+        {
+          chave: "tipo",
+          label: "Contrato",
+          largura: 31,
+          valor: (l) =>
+            l.contrato.tipo_contrato === "emprestimo" && l.contrato.clube_origem
+              ? `${tipoContratoLabel(l.contrato.tipo_contrato)} (${l.contrato.clube_origem})`
+              : tipoContratoLabel(l.contrato.tipo_contrato),
+        },
+        {
+          chave: "vigencia",
+          label: "Vigência",
+          largura: 40,
+          valor: (l) => `${formatDataBr(l.contrato.vigencia_inicio)} – ${formatDataBr(l.contrato.vigencia_fim)}`,
+        },
+        { chave: "salario_ctps", label: "Sal. CTPS", largura: 27, valor: (l) => formatValorCompacto(l.contrato.salario_ctps) },
+        { chave: "direito_imagem", label: "Dir. Imagem", largura: 22, valor: (l) => formatValorCompacto(l.contrato.direito_imagem) },
+        { chave: "bonificacao", label: "Bonif.", largura: 21, valor: (l) => formatValorCompacto(l.contrato.bonificacao) },
+        { chave: "auxilio_moradia", label: "Aux. Moradia", largura: 21, valor: (l) => formatValorCompacto(l.contrato.auxilio_moradia) },
+        { chave: "outros", label: "Outros", largura: 18, valor: (l) => formatValorCompacto(l.contrato.outros) },
+        // "R$ 24.000,00" (valores altos do Profissional, diferente do "R$ 0,00"/"R$ 1.612,00" comuns
+        // na Formação) precisou de mais espaço que o resto das colunas de valor — ver nota do CNPJ
+        // logo abaixo sobre o mesmo tipo de estouro visto no teste com os dados reais do Mateus.
+        { chave: "total", label: "Total", largura: 36, valor: (l) => formatMoeda(l.valorTotal) },
+      ]
+    : [
+        { chave: "nome", label: "Nome", largura: 50, valor: (l) => l.atleta.nomeCompleto },
+        { chave: "categoria", label: "Categ.", largura: 38, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
+        { chave: "cpf", label: "CPF", largura: 48, valor: (l) => (l.atleta.cpf ? formatCPF(l.atleta.cpf) : "—") },
+        { chave: "nascimento", label: "Nasc.", largura: 34, valor: (l) => formatDataBr(l.atleta.dataNascimento) },
+        {
+          chave: "tipo",
+          label: "Contrato",
+          largura: 44,
+          valor: (l) =>
+            l.contrato.tipo_contrato === "emprestimo" && l.contrato.clube_origem
+              ? `${tipoContratoLabel(l.contrato.tipo_contrato)} (${l.contrato.clube_origem})`
+              : tipoContratoLabel(l.contrato.tipo_contrato),
+        },
+        {
+          chave: "vigencia",
+          label: "Vigência",
+          largura: 44,
+          valor: (l) => `${formatDataBr(l.contrato.vigencia_inicio)} – ${formatDataBr(l.contrato.vigencia_fim)}`,
+        },
+        { chave: "salario_ctps", label: "Sal. CTPS", largura: 36, valor: (l) => formatValorCompacto(l.contrato.salario_ctps) },
+        { chave: "direito_imagem", label: "Dir. Imagem", largura: 36, valor: (l) => formatValorCompacto(l.contrato.direito_imagem) },
+        { chave: "bonificacao", label: "Bonif.", largura: 30, valor: (l) => formatValorCompacto(l.contrato.bonificacao) },
+        { chave: "auxilio_moradia", label: "Aux. Moradia", largura: 36, valor: (l) => formatValorCompacto(l.contrato.auxilio_moradia) },
+        { chave: "outros", label: "Outros", largura: 28, valor: (l) => formatValorCompacto(l.contrato.outros) },
+        { chave: "total", label: "Total", largura: 42, valor: (l) => formatMoeda(l.valorTotal) },
+      ];
+
+  const pf: ColunaDef[] = temPj
+    ? [
+        { chave: "banco_pf", label: "Banco (PF)", largura: 44, valor: (l) => textoBancoPf(l.atleta) },
+        { chave: "agencia_pf", label: "Agência (PF)", largura: 19, valor: (l) => textoAgenciaPf(l.atleta) },
+        { chave: "conta_pf", label: "Conta (PF)", largura: 27, valor: (l) => textoContaPf(l.atleta) },
+        { chave: "tipo_pix_pf", label: "Tipo Pix (PF)", largura: 28, valor: (l) => textoTipoPixPf(l.atleta) },
+        { chave: "chave_pix_pf", label: "Pix (PF)", largura: 48, valor: (l) => textoChavePixPf(l.atleta) },
+      ]
+    : [
+        { chave: "banco_pf", label: "Banco (PF)", largura: 56, valor: (l) => textoBancoPf(l.atleta) },
+        { chave: "agencia_pf", label: "Agência (PF)", largura: 22, valor: (l) => textoAgenciaPf(l.atleta) },
+        { chave: "conta_pf", label: "Conta (PF)", largura: 34, valor: (l) => textoContaPf(l.atleta) },
+        { chave: "tipo_pix_pf", label: "Tipo Pix (PF)", largura: 32, valor: (l) => textoTipoPixPf(l.atleta) },
+        { chave: "chave_pix_pf", label: "Pix (PF)", largura: 70, valor: (l) => textoChavePixPf(l.atleta) },
+      ];
+
+  const pj: ColunaDef[] = [
+    { chave: "empresa_pj", label: "Empresa (PJ)", largura: 34, valor: (l) => textoEmpresaPj(l.atleta) },
+    // Ver nota do CNPJ em `construirColunasFormacao`: 18 caracteres sem espaço, bem mais largo que o
+    // CPF — essa é a tabela mais apertada do documento (Profissional + PJ, até 21 colunas), por isso
+    // essa largura veio tirando um pouco de outras colunas em vez de sobrar espaço como na Formação.
+    { chave: "cnpj_pj", label: "CNPJ (PJ)", largura: 54, valor: (l) => textoCnpjPj(l.atleta) },
+    { chave: "tipo_pix_pj", label: "Tipo Pix (PJ)", largura: 26, valor: (l) => textoTipoPixPj(l.atleta) },
+    { chave: "chave_pix_pj", label: "Pix (PJ)", largura: 44, valor: (l) => textoChavePixPj(l.atleta) },
+  ];
+
+  return temPj ? [...fixas, ...pf, ...pj] : [...fixas, ...pf];
+}
 
 function TabelaBloco({
   titulo,
   linhas,
-  colunas,
-  compacto = false,
+  construirColunas,
 }: {
   titulo: string;
   linhas: LinhaRelacao[];
-  colunas: ColunaDef[];
-  /** Fonte um pouco menor (ver `headerCellCompacta`/`cellCompacta` acima) — usado só na tabela do
-   * Profissional, com o dobro de colunas da Formação. */
-  compacto?: boolean;
+  /** Recebe se o bloco tem algum atleta com PJ e devolve as colunas já certas (com ou sem as 4 de
+   * PJ) — ver `construirColunasFormacao`/`construirColunasProfissional`. */
+  construirColunas: (temPj: boolean) => ColunaDef[];
 }) {
   const grupos = agruparPorCategoria(linhas);
-  const estiloHeader = compacto ? styles.headerCellCompacta : styles.headerCell;
-  const estiloCelula = compacto ? styles.cellCompacta : styles.cell;
-  const estiloCelulaNome = compacto ? styles.cellNomeCompacta : styles.cellNome;
-  // Pedido do Mateus em 02/12/2026 (3ª rodada): no PDF (ao contrário da tela, onde a coluna só
-  // fica com a célula vazia) as colunas de PJ têm largura fixa — se ninguém nesta tabela recebe
-  // como PJ, as duas colunas (Empresa/CNPJ e Chave PIX) ficavam inteiramente em branco mas
-  // continuavam ocupando espaço, parecendo uma faixa vazia quebrada no meio da página. Como são as
-  // duas últimas colunas da lista, tirá-las da tabela inteira (não só da célula) só encolhe a
-  // tabela, sobrando uma margem em branco discreta à direita — sem precisar redistribuir largura.
+  // Pedido do Mateus em 02/12/2026: no PDF (ao contrário da tela, onde a coluna só fica com a
+  // célula vazia) as colunas de PJ só existem de fato quando alguém do bloco recebe como PJ — senão
+  // nem a largura reservada aparece, só encolhendo a tabela (sobra margem em branco à direita).
   const temPj = linhas.some((l) => l.atleta.recebeComoPj);
-  const colunasVisiveis = temPj ? colunas : colunas.filter((c) => c.chave !== "empresa_pj" && c.chave !== "pix_pj");
+  const colunasVisiveis = construirColunas(temPj);
+  // A partir de 03/12/2026 (colunas de pagamento totalmente separadas) o número de colunas visíveis
+  // varia bastante bloco a bloco (12 a 21) — a fonte do cabeçalho/célula/subtotal é escolhida por
+  // esse número, não mais fixa por tabela (ver nota nos estilos `*Compacta`/`*Mini`/`*Nano` acima).
+  const numColunas = colunasVisiveis.length;
+  const estiloHeader =
+    numColunas >= 19 ? styles.headerCellNano : numColunas >= 15 ? styles.headerCellMini : numColunas >= 12 ? styles.headerCellCompacta : styles.headerCell;
+  const estiloCelula = numColunas >= 19 ? styles.cellNano : numColunas >= 15 ? styles.cellMini : numColunas >= 12 ? styles.cellCompacta : styles.cell;
+  const estiloCelulaNome =
+    numColunas >= 19 ? styles.cellNomeNano : numColunas >= 15 ? styles.cellNomeMini : numColunas >= 12 ? styles.cellNomeCompacta : styles.cellNome;
+  const fonteSubtotal = estiloCelula.fontSize;
+  const fonteTotalGeral = estiloCelulaNome.fontSize;
   // Pedido do Mateus em 03/12/2026: subtotal de "Valor Total" por categoria (logo depois das linhas
   // daquela categoria) e um total geral do bloco inteiro no fim da tabela.
   const totalGeral = linhas.reduce((soma, l) => soma + l.valorTotal, 0);
@@ -301,7 +422,14 @@ function TabelaBloco({
                   </Text>
                 </View>
                 {grupo.linhas.map((l) => (
-                  <View style={styles.tableRow} key={l.atleta.id}>
+                  // `wrap={false}` — achado ao testar o pior caso (Profissional + PJ, 21 colunas):
+                  // sem isso, uma linha alta o bastante (nome comprido quebrando em várias linhas,
+                  // mais comum agora que as colunas ficaram mais estreitas) podia cair bem no limite
+                  // da página e o react-pdf partia a PRÓPRIA LINHA ao meio — o nome terminando numa
+                  // página e a vigência (ou qualquer outra coluna) só aparecendo na página seguinte,
+                  // parecendo um dado sumido. Com `wrap={false}` a linha inteira pula pra próxima
+                  // página se não couber inteira na atual, nunca partindo no meio.
+                  <View style={styles.tableRow} key={l.atleta.id} wrap={false}>
                     {colunasVisiveis.map((c) => (
                       <Text key={c.chave} style={[styles.col, c.chave === "nome" ? estiloCelulaNome : estiloCelula, { width: c.largura }]}>
                         {c.valor(l)}
@@ -311,7 +439,7 @@ function TabelaBloco({
                 ))}
                 <View style={styles.subtotalRow}>
                   {colunasVisiveis.map((c) => (
-                    <Text key={c.chave} style={[styles.col, styles.subtotalTexto, { width: c.largura }]}>
+                    <Text key={c.chave} style={[styles.col, styles.subtotalTexto, { width: c.largura, fontSize: fonteSubtotal }]}>
                       {c.chave === "nome" ? `Subtotal — ${categoriaAtletaLabel(grupo.categoria)}` : c.chave === "total" ? formatMoeda(subtotal) : ""}
                     </Text>
                   ))}
@@ -321,7 +449,7 @@ function TabelaBloco({
           })}
           <View style={styles.totalGeralRow}>
             {colunasVisiveis.map((c) => (
-              <Text key={c.chave} style={[styles.col, styles.totalGeralTexto, { width: c.largura }]}>
+              <Text key={c.chave} style={[styles.col, styles.totalGeralTexto, { width: c.largura, fontSize: fonteTotalGeral }]}>
                 {c.chave === "nome" ? "Total geral" : c.chave === "total" ? formatMoeda(totalGeral) : ""}
               </Text>
             ))}
@@ -345,7 +473,12 @@ export function RelacaoFormacaoProfissionalDocument({
 }) {
   return (
     <Document>
-      <Page size="A4" orientation="landscape" style={sharedStyles.page}>
+      {/* Pedido do Mateus em 03/12/2026: com os dados de pagamento totalmente separados em colunas
+          (ver nota no topo do arquivo), o Profissional com PJ chega a 21 colunas — o padding padrão
+          de 32pt de cada lado da página (`sharedStyles.page`, usado pelos outros documentos do
+          sistema) não sobra o bastante. Reduzido só aqui (override local, não mexe no padrão
+          compartilhado) pra 18pt de cada lado, recuperando ~28pt de largura útil pras colunas. */}
+      <Page size="A4" orientation="landscape" style={[sharedStyles.page, { paddingLeft: 18, paddingRight: 18 }]}>
         <DepartamentoEyebrow departamento="base" />
         {juventusLogoSrc ? (
           // eslint-disable-next-line jsx-a11y/alt-text
@@ -354,8 +487,8 @@ export function RelacaoFormacaoProfissionalDocument({
         <Text style={styles.titulo}>Relação de Atletas — Formação e Profissional</Text>
         <Text style={styles.subtitulo}>Futebol de Base — Financeiro/Controladoria</Text>
 
-        <TabelaBloco titulo="Formação" linhas={formacao} colunas={COLUNAS_FORMACAO} />
-        <TabelaBloco titulo="Profissional" linhas={profissional} colunas={COLUNAS_PROFISSIONAL} compacto />
+        <TabelaBloco titulo="Formação" linhas={formacao} construirColunas={construirColunasFormacao} />
+        <TabelaBloco titulo="Profissional" linhas={profissional} construirColunas={construirColunasProfissional} />
 
         <DocumentoFooter geradoEm={geradoEm} />
       </Page>
