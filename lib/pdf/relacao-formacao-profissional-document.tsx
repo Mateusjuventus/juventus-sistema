@@ -235,6 +235,14 @@ function TabelaBloco({
   const estiloHeader = compacto ? styles.headerCellCompacta : styles.headerCell;
   const estiloCelula = compacto ? styles.cellCompacta : styles.cell;
   const estiloCelulaNome = compacto ? styles.cellNomeCompacta : styles.cellNome;
+  // Pedido do Mateus em 02/12/2026 (3ª rodada): no PDF (ao contrário da tela, onde a coluna só
+  // fica com a célula vazia) as colunas de PJ têm largura fixa — se ninguém nesta tabela recebe
+  // como PJ, as duas colunas (Empresa/CNPJ e Chave PIX) ficavam inteiramente em branco mas
+  // continuavam ocupando espaço, parecendo uma faixa vazia quebrada no meio da página. Como são as
+  // duas últimas colunas da lista, tirá-las da tabela inteira (não só da célula) só encolhe a
+  // tabela, sobrando uma margem em branco discreta à direita — sem precisar redistribuir largura.
+  const temPj = linhas.some((l) => l.atleta.recebeComoPj);
+  const colunasVisiveis = temPj ? colunas : colunas.filter((c) => c.chave !== "empresa_pj" && c.chave !== "pix_pj");
   return (
     <View>
       <Text style={styles.secaoTitulo}>
@@ -245,7 +253,7 @@ function TabelaBloco({
       ) : (
         <View style={sharedStyles.table}>
           <View style={styles.tableHeaderRow}>
-            {colunas.map((c) => (
+            {colunasVisiveis.map((c) => (
               <Text key={c.chave} style={[styles.col, estiloHeader, { width: c.largura }]}>
                 {c.label}
               </Text>
@@ -260,7 +268,7 @@ function TabelaBloco({
               </View>
               {grupo.linhas.map((l) => (
                 <View style={styles.tableRow} key={l.atleta.id}>
-                  {colunas.map((c) => (
+                  {colunasVisiveis.map((c) => (
                     <Text key={c.chave} style={[styles.col, c.chave === "nome" ? estiloCelulaNome : estiloCelula, { width: c.largura }]}>
                       {c.valor(l)}
                     </Text>
