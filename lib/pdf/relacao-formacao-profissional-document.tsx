@@ -241,14 +241,14 @@ function construirColunasFormacao(temPj: boolean): ColunaDef[] {
   const pf: ColunaDef[] = temPj
     ? [
         { chave: "banco_pf", label: "Banco (PF)", largura: 48, valor: (l) => textoBancoPf(l.atleta) },
-        { chave: "agencia_pf", label: "Agência (PF)", largura: 22, valor: (l) => textoAgenciaPf(l.atleta) },
+        { chave: "agencia_pf", label: "Ag. (PF)", largura: 22, valor: (l) => textoAgenciaPf(l.atleta) },
         { chave: "conta_pf", label: "Conta (PF)", largura: 32, valor: (l) => textoContaPf(l.atleta) },
         { chave: "tipo_pix_pf", label: "Tipo Pix (PF)", largura: 30, valor: (l) => textoTipoPixPf(l.atleta) },
         { chave: "chave_pix_pf", label: "Pix (PF)", largura: 60, valor: (l) => textoChavePixPf(l.atleta) },
       ]
     : [
         { chave: "banco_pf", label: "Banco (PF)", largura: 66, valor: (l) => textoBancoPf(l.atleta) },
-        { chave: "agencia_pf", label: "Agência (PF)", largura: 30, valor: (l) => textoAgenciaPf(l.atleta) },
+        { chave: "agencia_pf", label: "Ag. (PF)", largura: 30, valor: (l) => textoAgenciaPf(l.atleta) },
         { chave: "conta_pf", label: "Conta (PF)", largura: 44, valor: (l) => textoContaPf(l.atleta) },
         { chave: "tipo_pix_pf", label: "Tipo Pix (PF)", largura: 42, valor: (l) => textoTipoPixPf(l.atleta) },
         { chave: "chave_pix_pf", label: "Pix (PF)", largura: 86, valor: (l) => textoChavePixPf(l.atleta) },
@@ -302,7 +302,10 @@ function construirColunasProfissional(temPj: boolean): ColunaDef[] {
         { chave: "direito_imagem", label: "Dir. Imagem", largura: 22, valor: (l) => formatValorCompacto(l.contrato.direito_imagem) },
         { chave: "bonificacao", label: "Bonif.", largura: 21, valor: (l) => formatValorCompacto(l.contrato.bonificacao) },
         { chave: "auxilio_moradia", label: "Aux. Moradia", largura: 21, valor: (l) => formatValorCompacto(l.contrato.auxilio_moradia) },
-        { chave: "outros", label: "Outros", largura: 18, valor: (l) => formatValorCompacto(l.contrato.outros) },
+        // Label abreviado ("Out." em vez de "Outros") só aqui, no cenário Profissional+PJ (nano, 21
+        // colunas) — é o único caso onde sobra pouco espaço mesmo depois do preencherLargura, e o
+        // cabeçalho "OUTROS" estava vazando em cima do "TOTAL" vizinho (visto no stressv3-1.png).
+        { chave: "outros", label: "Out.", largura: 18, valor: (l) => formatValorCompacto(l.contrato.outros) },
         // "R$ 24.000,00" (valores altos do Profissional, diferente do "R$ 0,00"/"R$ 1.612,00" comuns
         // na Formação) precisou de mais espaço que o resto das colunas de valor — ver nota do CNPJ
         // logo abaixo sobre o mesmo tipo de estouro visto no teste com os dados reais do Mateus.
@@ -339,14 +342,14 @@ function construirColunasProfissional(temPj: boolean): ColunaDef[] {
   const pf: ColunaDef[] = temPj
     ? [
         { chave: "banco_pf", label: "Banco (PF)", largura: 44, valor: (l) => textoBancoPf(l.atleta) },
-        { chave: "agencia_pf", label: "Agência (PF)", largura: 19, valor: (l) => textoAgenciaPf(l.atleta) },
+        { chave: "agencia_pf", label: "Ag. (PF)", largura: 19, valor: (l) => textoAgenciaPf(l.atleta) },
         { chave: "conta_pf", label: "Conta (PF)", largura: 27, valor: (l) => textoContaPf(l.atleta) },
         { chave: "tipo_pix_pf", label: "Tipo Pix (PF)", largura: 28, valor: (l) => textoTipoPixPf(l.atleta) },
         { chave: "chave_pix_pf", label: "Pix (PF)", largura: 48, valor: (l) => textoChavePixPf(l.atleta) },
       ]
     : [
         { chave: "banco_pf", label: "Banco (PF)", largura: 56, valor: (l) => textoBancoPf(l.atleta) },
-        { chave: "agencia_pf", label: "Agência (PF)", largura: 22, valor: (l) => textoAgenciaPf(l.atleta) },
+        { chave: "agencia_pf", label: "Ag. (PF)", largura: 22, valor: (l) => textoAgenciaPf(l.atleta) },
         { chave: "conta_pf", label: "Conta (PF)", largura: 34, valor: (l) => textoContaPf(l.atleta) },
         { chave: "tipo_pix_pf", label: "Tipo Pix (PF)", largura: 32, valor: (l) => textoTipoPixPf(l.atleta) },
         { chave: "chave_pix_pf", label: "Pix (PF)", largura: 70, valor: (l) => textoChavePixPf(l.atleta) },
@@ -365,6 +368,30 @@ function construirColunasProfissional(temPj: boolean): ColunaDef[] {
   return temPj ? [...fixas, ...pf, ...pj] : [...fixas, ...pf];
 }
 
+// Largura útil da página (ver nota no topo do arquivo: A4 paisagem 841.89pt, menos 18pt de cada lado
+// de padding da página, menos 8pt de cada lado de padding da linha).
+const LARGURA_UTIL_PAGINA = 841.89 - 2 * 18 - 2 * 8;
+
+/** Pedido do Mateus em 03/12/2026 (3ª vez no mesmo dia): quando o bloco não tem PJ (ou tem poucas
+ * colunas), as larguras fixas de `construirColunasFormacao`/`construirColunasProfissional` somadas
+ * não chegam a usar toda a largura da página — sobra margem em branco do lado direito da tabela (o
+ * comentário antigo aqui embaixo até comemorava isso como economia de espaço, mas o Mateus viu o PDF
+ * de verdade e achou que dava pra aproveitar essa sobra pra deixar os dados maiores/mais claros,
+ * perguntando se tinha "algum tipo de trava"). Esta função redistribui a sobra proporcionalmente
+ * entre todas as colunas (nunca encolhe — só preenche quando há sobra), deixando 15pt de margem de
+ * segurança em vez de usar os 100% em teoria disponíveis. Como só alarga colunas (nunca estreita),
+ * não há risco de reabrir os estouros de texto que já foram corrigidos a duras penas nas colunas
+ * mais apertadas (CPF/CNPJ/valores) — alargar sempre ajuda, nunca atrapalha.
+ */
+function preencherLargura(colunas: ColunaDef[]): ColunaDef[] {
+  const paddingTotal = colunas.length * 4; // `col.paddingRight` de cada coluna, ver `styles.col`
+  const somaAtual = colunas.reduce((soma, c) => soma + c.largura, 0);
+  const alvo = LARGURA_UTIL_PAGINA - 15 - paddingTotal;
+  if (alvo <= somaAtual) return colunas;
+  const fator = alvo / somaAtual;
+  return colunas.map((c) => ({ ...c, largura: Math.round(c.largura * fator * 10) / 10 }));
+}
+
 function TabelaBloco({
   titulo,
   linhas,
@@ -379,9 +406,11 @@ function TabelaBloco({
   const grupos = agruparPorCategoria(linhas);
   // Pedido do Mateus em 02/12/2026: no PDF (ao contrário da tela, onde a coluna só fica com a
   // célula vazia) as colunas de PJ só existem de fato quando alguém do bloco recebe como PJ — senão
-  // nem a largura reservada aparece, só encolhendo a tabela (sobra margem em branco à direita).
+  // nem a largura reservada aparece. Até 03/12/2026 isso deixava sobrar margem em branco à direita
+  // da tabela (sem PJ, bem menos colunas) — agora `preencherLargura` reaproveita essa sobra deixando
+  // as colunas visíveis um pouco mais largas, em vez de só encolher a tabela.
   const temPj = linhas.some((l) => l.atleta.recebeComoPj);
-  const colunasVisiveis = construirColunas(temPj);
+  const colunasVisiveis = preencherLargura(construirColunas(temPj));
   // A partir de 03/12/2026 (colunas de pagamento totalmente separadas) o número de colunas visíveis
   // varia bastante bloco a bloco (12 a 21) — a fonte do cabeçalho/célula/subtotal é escolhida por
   // esse número, não mais fixa por tabela (ver nota nos estilos `*Compacta`/`*Mini`/`*Nano` acima).
