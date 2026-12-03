@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { isMaster } from "@/lib/auth/role";
 import { nomeDaContaAtual } from "@/lib/auth/perfis";
 
@@ -23,8 +22,13 @@ export async function criarExcecao(formData: FormData): Promise<void> {
   const tipo = String(formData.get("tipo") ?? "");
   if (!atletaId || (tipo !== "incluir" && tipo !== "excluir")) return;
 
-  const admin = createAdminClient();
-  await admin.from("atleta_relacao_formacao_profissional_excecoes").upsert(
+  // 03/12/2026 — antes usava `createAdminClient()` (chave service_role) aqui, o que viola a própria
+  // regra documentada em `lib/supabase/admin.ts` ("só estes três usos", e este não é um deles). A
+  // política de RLS da tabela já libera qualquer usuário autenticado a gravar (`authenticated_full_
+  // access`), então o cliente normal (sessão do usuário logado) é suficiente — sem precisar ignorar
+  // RLS. Trocado ao investigar o relato do Mateus de que "Remover da relação"/"Incluir" não
+  // pareciam fazer nada (clicava e a lista de Exceções ativas continuava vazia).
+  const { error } = await supabase.from("atleta_relacao_formacao_profissional_excecoes").upsert(
     {
       atleta_id: atletaId,
       tipo,
@@ -32,6 +36,11 @@ export async function criarExcecao(formData: FormData): Promise<void> {
     },
     { onConflict: "atleta_id" },
   );
+  if (error) {
+    // eslint-disable-next-line no-console
+    console.error("criarExcecao: falha ao gravar exceção", error);
+    throw new Error(`Não foi possível salvar a exceção: ${error.message}`);
+  }
   revalidatePath(CAMINHO);
 }
 
@@ -44,7 +53,15 @@ export async function removerExcecao(formData: FormData): Promise<void> {
   const atletaId = String(formData.get("atletaId") ?? "");
   if (!atletaId) return;
 
-  const admin = createAdminClient();
-  await admin.from("atleta_relacao_formacao_profissional_excecoes").delete().eq("atleta_id", atletaId);
+  // Mesma troca de `createAdminClient()` pro cliente normal explicada em `criarExcecao` acima.
+  const { error } = await supabase
+    .from("atleta_relacao_formacao_profissional_excecoes")
+    .delete()
+    .eq("atleta_id", atletaId);
+  if (error) {
+    // eslint-disable-next-line no-console
+    console.error("removerExcecao: falha ao remover exceção", error);
+    throw new Error(`Não foi possível remover a exceção: ${error.message}`);
+  }
   revalidatePath(CAMINHO);
 }
