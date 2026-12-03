@@ -67,6 +67,13 @@ function TabelaBloco({
   linhas: LinhaRelacao[];
 }) {
   const grupos = agruparPorCategoria(linhas);
+  // Pedido do Mateus em 03/12/2026: as 4 colunas de PJ (Empresa/CNPJ/Tipo Chave PIX/Chave PIX)
+  // continuavam aparecendo na tela mesmo quando ninguém do bloco recebe como PJ — célula vazia em
+  // toda linha, mas a coluna inteira ainda lá. Mesma ideia que já foi aplicada no PDF: se nenhum
+  // atleta do bloco (Formação ou Profissional, cada um verificado à parte) recebe como PJ, essas 4
+  // colunas somem da tabela inteira, não só da célula.
+  const temPj = linhas.some((l) => l.atleta.recebeComoPj);
+  const colSpanDivisoria = temPj ? 15 : 11;
   return (
     <div className="card p-4">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-grena">
@@ -76,7 +83,7 @@ function TabelaBloco({
         <p className="mt-2 text-sm text-neutral-400">Nenhum atleta nesta relação.</p>
       ) : (
         <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-[1800px] text-sm">
+          <table className={`w-full text-sm ${temPj ? "min-w-[1800px]" : "min-w-[1300px]"}`}>
             <thead>
               <tr className="border-b border-neutral-200 text-left text-xs font-semibold uppercase text-neutral-500">
                 <th className="py-2 pr-3">Nome</th>
@@ -89,17 +96,21 @@ function TabelaBloco({
                 <th className="py-2 pr-3">Conta (PF)</th>
                 <th className="py-2 pr-3">Tipo Chave PIX (PF)</th>
                 <th className="py-2 pr-3">Chave PIX (PF)</th>
-                <th className="py-2 pr-3">Empresa (PJ)</th>
-                <th className="py-2 pr-3">CNPJ (PJ)</th>
-                <th className="py-2 pr-3">Tipo Chave PIX (PJ)</th>
-                <th className="py-2 pr-3">Chave PIX (PJ)</th>
+                {temPj ? (
+                  <>
+                    <th className="py-2 pr-3">Empresa (PJ)</th>
+                    <th className="py-2 pr-3">CNPJ (PJ)</th>
+                    <th className="py-2 pr-3">Tipo Chave PIX (PJ)</th>
+                    <th className="py-2 pr-3">Chave PIX (PJ)</th>
+                  </>
+                ) : null}
                 <th className="py-2 pr-3" />
               </tr>
             </thead>
             {grupos.map((grupo) => (
               <tbody key={grupo.categoria}>
                 <tr className="bg-neutral-50">
-                  <td colSpan={15} className="py-1.5 pr-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  <td colSpan={colSpanDivisoria} className="py-1.5 pr-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
                     {categoriaAtletaLabel(grupo.categoria)} ({grupo.linhas.length})
                   </td>
                 </tr>
@@ -120,10 +131,14 @@ function TabelaBloco({
                     <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfConta)}</td>
                     <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfChavePixTipo)}</td>
                     <td className="py-2 pr-3 text-neutral-600">{campo(l.atleta.pfChavePix)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemNome, l.atleta.recebeComoPj)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemCnpj, l.atleta.recebeComoPj)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemChavePixTipo, l.atleta.recebeComoPj)}</td>
-                    <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemChavePix, l.atleta.recebeComoPj)}</td>
+                    {temPj ? (
+                      <>
+                        <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemNome, l.atleta.recebeComoPj)}</td>
+                        <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemCnpj, l.atleta.recebeComoPj)}</td>
+                        <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemChavePixTipo, l.atleta.recebeComoPj)}</td>
+                        <td className="py-2 pr-3 text-neutral-600">{campoPj(l.atleta.empresaImagemChavePix, l.atleta.recebeComoPj)}</td>
+                      </>
+                    ) : null}
                     <td className="py-2 pr-3 text-right">
                       <form action={criarExcecao}>
                         <input type="hidden" name="atletaId" value={l.atleta.id} />
