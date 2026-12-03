@@ -29,6 +29,15 @@ import { formatCPF } from "@/lib/validation/cpf";
  * (`compacto` em `TabelaBloco`) e cabeçalhos abreviados (Categ., Nasc., Contrato, Bonif., Dir.
  * Imagem...) — um rótulo por extenso numa coluna estreita foi exatamente o que vazava por cima da
  * coluna vizinha antes ("CATEGORIAICPF", "BONIFICAÇÃAUXÍLIO" no print que o Mateus mandou).
+ *
+ * 03/12/2026 (3ª rodada): as colunas de PJ (Empresa/CNPJ, Chave PIX) só aparecem na tabela quando
+ * pelo menos um atleta do bloco recebe como PJ (ver `temPj`/`colunasVisiveis`) — do contrário
+ * ficavam em branco mas continuavam reservando largura, como uma faixa vazia no meio da página.
+ * Cada tabela ganhou um subtotal de "Valor Total" por categoria e um total geral no fim (ver
+ * `subtotalRow`/`totalGeralRow`). E a função que inseria um espaço de largura zero pra forçar
+ * quebra de linha em chave PIX aleatória/e-mail comprido foi removida — a fonte Helvetica do PDF
+ * não tem esse glyph e alguns leitores de PDF (o do Mateus incluso) renderizavam um espaço visível
+ * no meio de CPF/conta/telefone, parecendo erro de digitação (ver nota antes de `textoBancoPf`).
  */
 
 function formatMoeda(valor: number): string {
@@ -53,30 +62,31 @@ function pixTipoLabel(valor: string | null): string | null {
   return STAFF_CHAVE_PIX_TIPOS.find((o) => o.value === valor)?.label ?? valor;
 }
 
-/** Insere um espaço de largura zero (invisível) depois de `. / - @` — o react-pdf só quebra linha
- * em espaço de verdade (a hifenização automática está desligada globalmente, ver `logistica-
- * shared.tsx`: regra em português, não a do inglês), então uma chave PIX aleatória (UUID) ou um
- * e-mail comprido, sem nenhum espaço, não quebrava e vazava pra fora da coluna. O caractere é
- * invisível (não aparece nem é copiado como espaço de verdade), só cria o ponto de quebra que
- * faltava — funciona pra hífen (ex: chave aleatória); pra ponto/@ (ex: e-mail) o react-pdf nem
- * sempre aproveita o ponto de quebra, mas nesse caso o texto só vaza pra dentro da margem em branco
- * da página (é a última coluna da tabela), nunca por cima de outra coluna.
- */
-function comPontosDeQuebra(texto: string): string {
-  return texto.replace(/([./@-])/g, "$1​");
-}
+// Até 03/12/2026 esta função inseria um espaço de largura zero (​) depois de `. / - @`, pra
+// forçar um ponto de quebra em chave PIX aleatória (UUID) ou e-mail comprido sem espaço nenhum (o
+// react-pdf só quebra linha em espaço de verdade, e a hifenização automática está desligada
+// globalmente — regra em português, ver `logistica-shared.tsx`). Tirada depois que o Mateus mandou
+// print do PDF de verdade: a fonte Helvetica (padrão do PDF, sem glyph pra esse caractere) não
+// renderiza o ​ como realmente invisível em todo leitor de PDF — no do Mateus aparecia um
+// espaço visível bem no meio de CPF/conta/telefone ("15358748- 7", "524. 610. 718- 37"), parecendo
+// erro de digitação. Sem o truque, CPF/agência/conta/telefone (curtos, sem essa necessidade) voltam
+// a aparecer certos; uma chave aleatória ou e-mail realmente longo (hoje nenhum atleta tem) pode
+// estourar a coluna — como "Chave PIX (PF/PJ)" é sempre a última coluna visível da tabela (ver
+// `COLUNAS_FORMACAO`/`COLUNAS_PROFISSIONAL`), isso vaza pra margem em branco da página, não por
+// cima de outra coluna — o mesmo raciocínio já aceito pro e-mail longo antes dessa mudança.
 
-/** "Banco", "Ag 0001 · Cc 94660277-3" numa coluna só (2 linhas) — pedido do Mateus em 02/12/2026 pra
- * "Dados de pagamento" virar colunas de verdade (ver nota de topo do arquivo). */
+/** "Banco" numa linha, "Agência" e "Conta" cada um na sua — pedido do Mateus em 03/12/2026 (ele viu
+ * "Ag 0001 · Cc 94660277-3" junto numa linha só e achou que ainda tava "tudo junto"): agora cada
+ * dado fica no seu próprio bloco/linha dentro da célula, igual o Empresa/CNPJ do PJ logo abaixo. */
 function textoBancoPf(atleta: AtletaParaRelacao): string {
   if (!atleta.recebeComoPf) return "—";
-  return comPontosDeQuebra(`${atleta.pfBanco ?? "—"}\nAg ${atleta.pfAgencia ?? "—"} · Cc ${atleta.pfConta ?? "—"}`);
+  return `${atleta.pfBanco ?? "—"}\nAg: ${atleta.pfAgencia ?? "—"}\nCc: ${atleta.pfConta ?? "—"}`;
 }
 
 function textoPixPf(atleta: AtletaParaRelacao): string {
   if (!atleta.recebeComoPf || !atleta.pfChavePix) return "—";
   const tipo = pixTipoLabel(atleta.pfChavePixTipo);
-  return comPontosDeQuebra(tipo ? `${tipo}: ${atleta.pfChavePix}` : atleta.pfChavePix);
+  return tipo ? `${tipo}: ${atleta.pfChavePix}` : atleta.pfChavePix;
 }
 
 // "—" marca um dado que falta apesar de se aplicar (ex: PJ marcado mas CNPJ ainda não preenchido);
@@ -84,14 +94,14 @@ function textoPixPf(atleta: AtletaParaRelacao): string {
 // não precisa mostrar nada nessa área, nem um traço, já que a imensa maioria dos atletas só tem PF.
 function textoEmpresaPj(atleta: AtletaParaRelacao): string {
   if (!atleta.recebeComoPj) return "";
-  return comPontosDeQuebra(`${atleta.empresaImagemNome ?? "—"}\n${atleta.empresaImagemCnpj ?? "—"}`);
+  return `${atleta.empresaImagemNome ?? "—"}\n${atleta.empresaImagemCnpj ?? "—"}`;
 }
 
 function textoPixPj(atleta: AtletaParaRelacao): string {
   if (!atleta.recebeComoPj) return "";
   if (!atleta.empresaImagemChavePix) return "—";
   const tipo = pixTipoLabel(atleta.empresaImagemChavePixTipo);
-  return comPontosDeQuebra(tipo ? `${tipo}: ${atleta.empresaImagemChavePix}` : atleta.empresaImagemChavePix);
+  return tipo ? `${tipo}: ${atleta.empresaImagemChavePix}` : atleta.empresaImagemChavePix;
 }
 
 const styles = StyleSheet.create({
@@ -148,6 +158,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   categoriaHeaderText: { fontSize: 7.5, fontWeight: 700, color: "#52525b", textTransform: "uppercase", letterSpacing: 0.5 },
+  // Pedido do Mateus em 03/12/2026: subtotal (soma do Valor Total) de cada categoria, e depois um
+  // total geral do bloco inteiro (Formação ou Profissional) — ver `TabelaBloco`.
+  subtotalRow: {
+    flexDirection: "row",
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderBottomWidth: 0.5,
+    borderBottomColor: "#e5e5e5",
+  },
+  subtotalTexto: { fontSize: 7, fontWeight: 700, color: "#52525b", fontStyle: "italic" },
+  totalGeralRow: {
+    flexDirection: "row",
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    backgroundColor: "#EEF0F2",
+    borderTopWidth: 1,
+    borderTopColor: CORES.grena,
+  },
+  totalGeralTexto: { fontSize: 8, fontWeight: 700, color: CORES.grenaEscuro, textTransform: "uppercase" },
 });
 
 interface ColunaDef {
@@ -243,6 +272,9 @@ function TabelaBloco({
   // tabela, sobrando uma margem em branco discreta à direita — sem precisar redistribuir largura.
   const temPj = linhas.some((l) => l.atleta.recebeComoPj);
   const colunasVisiveis = temPj ? colunas : colunas.filter((c) => c.chave !== "empresa_pj" && c.chave !== "pix_pj");
+  // Pedido do Mateus em 03/12/2026: subtotal de "Valor Total" por categoria (logo depois das linhas
+  // daquela categoria) e um total geral do bloco inteiro no fim da tabela.
+  const totalGeral = linhas.reduce((soma, l) => soma + l.valorTotal, 0);
   return (
     <View>
       <Text style={styles.secaoTitulo}>
@@ -259,24 +291,41 @@ function TabelaBloco({
               </Text>
             ))}
           </View>
-          {grupos.map((grupo) => (
-            <View key={grupo.categoria}>
-              <View style={styles.categoriaHeaderRow}>
-                <Text style={styles.categoriaHeaderText}>
-                  {categoriaAtletaLabel(grupo.categoria)} ({grupo.linhas.length})
-                </Text>
-              </View>
-              {grupo.linhas.map((l) => (
-                <View style={styles.tableRow} key={l.atleta.id}>
+          {grupos.map((grupo) => {
+            const subtotal = grupo.linhas.reduce((soma, l) => soma + l.valorTotal, 0);
+            return (
+              <View key={grupo.categoria}>
+                <View style={styles.categoriaHeaderRow}>
+                  <Text style={styles.categoriaHeaderText}>
+                    {categoriaAtletaLabel(grupo.categoria)} ({grupo.linhas.length})
+                  </Text>
+                </View>
+                {grupo.linhas.map((l) => (
+                  <View style={styles.tableRow} key={l.atleta.id}>
+                    {colunasVisiveis.map((c) => (
+                      <Text key={c.chave} style={[styles.col, c.chave === "nome" ? estiloCelulaNome : estiloCelula, { width: c.largura }]}>
+                        {c.valor(l)}
+                      </Text>
+                    ))}
+                  </View>
+                ))}
+                <View style={styles.subtotalRow}>
                   {colunasVisiveis.map((c) => (
-                    <Text key={c.chave} style={[styles.col, c.chave === "nome" ? estiloCelulaNome : estiloCelula, { width: c.largura }]}>
-                      {c.valor(l)}
+                    <Text key={c.chave} style={[styles.col, styles.subtotalTexto, { width: c.largura }]}>
+                      {c.chave === "nome" ? `Subtotal — ${categoriaAtletaLabel(grupo.categoria)}` : c.chave === "total" ? formatMoeda(subtotal) : ""}
                     </Text>
                   ))}
                 </View>
-              ))}
-            </View>
-          ))}
+              </View>
+            );
+          })}
+          <View style={styles.totalGeralRow}>
+            {colunasVisiveis.map((c) => (
+              <Text key={c.chave} style={[styles.col, styles.totalGeralTexto, { width: c.largura }]}>
+                {c.chave === "nome" ? "Total geral" : c.chave === "total" ? formatMoeda(totalGeral) : ""}
+              </Text>
+            ))}
+          </View>
         </View>
       )}
     </View>

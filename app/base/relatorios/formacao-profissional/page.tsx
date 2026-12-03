@@ -3,7 +3,7 @@ import { AppShell } from "@/components/app-shell";
 import { createClient } from "@/lib/supabase/server";
 import { isMaster } from "@/lib/auth/role";
 import { ATLETA_BASE_TIPO_CONTRATO_OPTIONS } from "@/lib/validation/schemas";
-import { categoriaAtletaLabel } from "@/lib/auth/categorias-base";
+import { CATEGORIAS_ATLETA, categoriaAtletaLabel } from "@/lib/auth/categorias-base";
 import {
   agruparPorBloco,
   agruparPorCategoria,
@@ -47,6 +47,42 @@ function campo(valor: string | null): string {
  * que falta apesar de se aplicar, diferente de "nem se aplica"). */
 function campoPj(valor: string | null, recebeComoPj: boolean): string {
   return recebeComoPj ? campo(valor) : "";
+}
+
+/** Agrupa qualquer lista por categoria (na mesma ordem canônica de `CATEGORIAS_ATLETA`) — pedido do
+ * Mateus em 03/12/2026 pras duas listas soltas de baixo da tela ("Incluído manualmente, mas sem
+ * contrato vigente" e "Exceções ativas") agruparem por categoria igual a tabela principal já faz
+ * (ver `agruparPorCategoria` em lib/futebol/relacao-formacao-profissional.ts — aqui local porque
+ * essas duas listas não são `LinhaRelacao[]`, a função de lá não serve pra elas). Item sem
+ * categoria identificável (ex.: exceção de um atleta já excluído do cadastro) cai num grupo "Sem
+ * categoria" no fim, em vez de sumir. */
+function agruparPorCategoriaGenerico<T>(
+  itens: T[],
+  categoriaDe: (item: T) => string | null | undefined,
+): { categoria: string | null; itens: T[] }[] {
+  const porCategoria = new Map<string, T[]>();
+  const semCategoria: T[] = [];
+  for (const item of itens) {
+    const categoria = categoriaDe(item);
+    if (!categoria) {
+      semCategoria.push(item);
+      continue;
+    }
+    const grupo = porCategoria.get(categoria);
+    if (grupo) {
+      grupo.push(item);
+    } else {
+      porCategoria.set(categoria, [item]);
+    }
+  }
+  // Anotado explicitamente: sem isso o TS infere `categoria` como o tipo estreito de
+  // `CATEGORIAS_ATLETA` (ex. `CategoriaComissaoTecnica`), e o `.push` do grupo "Sem categoria" logo
+  // abaixo (categoria: null) quebra o build (visto no `npm run build` do Mateus em 03/12/2026).
+  const grupos: { categoria: string | null; itens: T[] }[] = CATEGORIAS_ATLETA.map((c) => c.value)
+    .filter((categoria) => porCategoria.has(categoria))
+    .map((categoria) => ({ categoria, itens: porCategoria.get(categoria)! }));
+  if (semCategoria.length > 0) grupos.push({ categoria: null, itens: semCategoria });
+  return grupos;
 }
 
 /**
@@ -275,11 +311,20 @@ export default async function RelacaoFormacaoProfissionalPage() {
             Não aparece no PDF/Excel (não tem rubrica nem tipo de contrato pra mostrar) — lance um
             contrato ou remova a exceção.
           </p>
-          <ul className="mt-2 space-y-1 text-sm text-amber-900">
-            {semContrato.map((a) => (
-              <li key={a.id}>{a.nomeCompleto}</li>
+          <div className="mt-2 space-y-3">
+            {agruparPorCategoriaGenerico(semContrato, (a) => a.categoria).map((grupo) => (
+              <div key={grupo.categoria ?? "sem-categoria"}>
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+                  {grupo.categoria ? categoriaAtletaLabel(grupo.categoria) : "Sem categoria"} ({grupo.itens.length})
+                </p>
+                <ul className="mt-1 space-y-1 text-sm text-amber-900">
+                  {grupo.itens.map((a) => (
+                    <li key={a.id}>{a.nomeCompleto}</li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         </div>
       ) : null}
 
@@ -292,24 +337,33 @@ export default async function RelacaoFormacaoProfissionalPage() {
         {excecoes.length === 0 ? (
           <p className="mt-2 text-sm text-neutral-400">Nenhuma exceção manual no momento.</p>
         ) : (
-          <ul className="mt-2 divide-y divide-neutral-100">
-            {excecoes.map((e) => (
-              <li key={e.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                <span>
-                  {atletaPorId.get(e.atleta_id)?.nome_completo ?? "(atleta não encontrado)"} —{" "}
-                  <span className={e.tipo === "incluir" ? "text-green-700" : "text-red-700"}>
-                    {e.tipo === "incluir" ? "Sempre incluir" : "Sempre excluir"}
-                  </span>
-                </span>
-                <form action={removerExcecao}>
-                  <input type="hidden" name="atletaId" value={e.atleta_id} />
-                  <button type="submit" className="text-xs font-medium text-grena hover:underline">
-                    Remover exceção
-                  </button>
-                </form>
-              </li>
+          <div className="mt-2 space-y-3">
+            {agruparPorCategoriaGenerico(excecoes, (e) => atletaPorId.get(e.atleta_id)?.categoria).map((grupo) => (
+              <div key={grupo.categoria ?? "sem-categoria"}>
+                <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  {grupo.categoria ? categoriaAtletaLabel(grupo.categoria) : "Sem categoria"} ({grupo.itens.length})
+                </p>
+                <ul className="divide-y divide-neutral-100">
+                  {grupo.itens.map((e) => (
+                    <li key={e.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                      <span>
+                        {atletaPorId.get(e.atleta_id)?.nome_completo ?? "(atleta não encontrado)"} —{" "}
+                        <span className={e.tipo === "incluir" ? "text-green-700" : "text-red-700"}>
+                          {e.tipo === "incluir" ? "Sempre incluir" : "Sempre excluir"}
+                        </span>
+                      </span>
+                      <form action={removerExcecao}>
+                        <input type="hidden" name="atletaId" value={e.atleta_id} />
+                        <button type="submit" className="text-xs font-medium text-grena hover:underline">
+                          Remover exceção
+                        </button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
       </div>
     </AppShell>
