@@ -84,8 +84,18 @@ function ehBlocoFormacao(contrato: AtletaContratoRow): boolean {
 }
 
 /** Soma as 5 rubricas — mesma conta que o formulário de Contrato já faz no client pra mostrar "Valor
- * total" (ver `ContratoForm`), replicada aqui em JS puro pro PDF/Excel. */
+ * total" (ver `ContratoForm`), replicada aqui em JS puro pro PDF/Excel.
+ *
+ * 03/12/2026 — contrato tipo "formacao" sempre tem essas 5 rubricas zeradas (não se aplicam); quem
+ * tem valor de verdade nesse caso é a Bolsa de aprendizagem (campo fora de `RubricaContrato`, só
+ * existe no contrato de Formação). Até agora essa função ignorava isso e qualquer atleta de Formação
+ * pago só por Bolsa de aprendizagem aparecia com "Valor Total" R$ 0,00 na Relação (tela/PDF/Excel) —
+ * reportado pelo Mateus com o caso do Nicolas Silva Rubim (Bolsa de R$ 200,00 cadastrada, Relação
+ * mostrando R$ 0,00). Mesmo ajuste já existia em `lib/futebol/financeiro.ts`/`financeiro-base.ts`
+ * (Gasto Geral) desde 17/11/2026 — a Bolsa de aprendizagem substitui as 5 rubricas nesse caso, nunca
+ * soma com elas. */
 export function valorTotalContrato(c: AtletaContratoRow): number {
+  if (c.tipo_contrato === "formacao") return c.bolsa_aprendizagem;
   return c.salario_ctps + c.direito_imagem + c.bonificacao + c.auxilio_moradia + c.outros;
 }
 

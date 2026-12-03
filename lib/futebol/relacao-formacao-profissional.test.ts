@@ -137,10 +137,23 @@ describe("calcularListaFinal", () => {
 });
 
 describe("valorTotalContrato", () => {
-  it("soma as 5 rubricas", () => {
-    expect(valorTotalContrato(contrato({ salario_ctps: 1000, direito_imagem: 200, bonificacao: 100, auxilio_moradia: 50, outros: 10 }))).toBe(
-      1360,
-    );
+  it("soma as 5 rubricas (Definitivo/Empréstimo)", () => {
+    expect(
+      valorTotalContrato(
+        contrato({ tipo_contrato: "definitivo", salario_ctps: 1000, direito_imagem: 200, bonificacao: 100, auxilio_moradia: 50, outros: 10 }),
+      ),
+    ).toBe(1360);
+  });
+
+  // 03/12/2026 — contrato de Formação não usa as 5 rubricas (sempre zeradas na prática), usa a Bolsa
+  // de aprendizagem; ver nota da função. Antes desse ajuste um atleta de Formação pago só por Bolsa
+  // de aprendizagem (caso real: Nicolas Silva Rubim) aparecia com Valor Total R$ 0,00 na Relação.
+  it("usa a Bolsa de aprendizagem (não soma com as rubricas) quando o contrato é de Formação", () => {
+    expect(
+      valorTotalContrato(
+        contrato({ tipo_contrato: "formacao", bolsa_aprendizagem: 200, salario_ctps: 1000, direito_imagem: 200, bonificacao: 100, auxilio_moradia: 50 }),
+      ),
+    ).toBe(200);
   });
 });
 
