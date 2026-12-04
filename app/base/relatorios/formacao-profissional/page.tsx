@@ -121,13 +121,15 @@ function TabelaBloco({
   // atleta do bloco (Formação ou Profissional, cada um verificado à parte) recebe como PJ, essas 4
   // colunas somem da tabela inteira, não só da célula.
   const temPj = linhas.some((l) => l.atleta.recebeComoPj);
-  const colSpanDivisoria = temPj ? 15 : 11;
+  // +1 pela coluna "Nº" (ver comentário dela abaixo) — antes 15/11, agora 16/12.
+  const colSpanDivisoria = temPj ? 16 : 12;
   // Pedido do Mateus em 03/12/2026: a tela já agrupava por categoria, mas não mostrava nenhuma soma
   // — a mesma soma por categoria + total geral do bloco inteiro que já tinha sido adicionada ao PDF
   // (ver `TabelaBloco` em lib/pdf/relacao-formacao-profissional-document.tsx). Cada linha de
   // subtotal/total geral abaixo repete a mesma quantidade de `<td>` de uma linha normal (10 campos +
-  // as 4 de PJ quando `temPj` + a coluna de ação), só preenchendo Nome e Valor total — o resto fica
-  // em branco, pra manter as colunas alinhadas sem precisar de colSpan.
+  // a coluna "Nº" + as 4 de PJ quando `temPj` + a coluna de ação), só preenchendo as colunas que
+  // fazem sentido numa linha de soma — o resto fica em branco, pra manter as colunas alinhadas sem
+  // precisar de colSpan.
   const totalGeral = linhas.reduce((soma, l) => soma + valorTotalContrato(l.contrato), 0);
   return (
     <div className="card p-4">
@@ -141,6 +143,11 @@ function TabelaBloco({
           <table className={`w-full text-sm ${temPj ? "min-w-[1800px]" : "min-w-[1300px]"}`}>
             <thead>
               <tr className="border-b border-neutral-200 text-left text-xs font-semibold uppercase text-neutral-500">
+                {/* Pedido do Mateus em 04/12/2026: numeração ao lado do nome, reiniciando a cada
+                    categoria — mesma ideia já aplicada no PDF (ver coluna "Nº" em
+                    `construirColunasFormacao`/`construirColunasProfissional`, lib/pdf/relacao-
+                    formacao-profissional-document.tsx). */}
+                <th className="py-2 pr-3">Nº</th>
                 <th className="py-2 pr-3">Nome</th>
                 <th className="py-2 pr-3">Categoria</th>
                 <th className="py-2 pr-3">Tipo de contrato</th>
@@ -171,8 +178,9 @@ function TabelaBloco({
                     {categoriaAtletaLabel(grupo.categoria)} ({grupo.linhas.length})
                   </td>
                 </tr>
-                {grupo.linhas.map((l) => (
+                {grupo.linhas.map((l, idx) => (
                   <tr key={l.atleta.id} className="border-b border-neutral-100">
+                    <td className="py-2 pr-3 text-neutral-500">{idx + 1}</td>
                     <td className="py-2 pr-3 font-medium text-neutral-800">{l.atleta.nomeCompleto}</td>
                     <td className="py-2 pr-3 text-neutral-600">{categoriaAtletaLabel(l.atleta.categoria)}</td>
                     <td className="py-2 pr-3 text-neutral-600">
@@ -208,7 +216,12 @@ function TabelaBloco({
                   </tr>
                 ))}
                 <tr className="border-b border-neutral-100 text-xs italic text-neutral-500">
-                  <td className="py-1.5 pr-3 font-medium">Subtotal — {categoriaAtletaLabel(grupo.categoria)}</td>
+                  <td className="py-1.5 pr-3" />
+                  {/* Pedido do Mateus em 04/12/2026: igual já tinha o valor total de cada categoria
+                      (soma em R$), colocar aqui também o total de atletas da categoria. */}
+                  <td className="py-1.5 pr-3 font-medium">
+                    Subtotal — {categoriaAtletaLabel(grupo.categoria)} ({grupo.linhas.length} atletas)
+                  </td>
                   <td className="py-1.5 pr-3" />
                   <td className="py-1.5 pr-3" />
                   <td className="py-1.5 pr-3" />
@@ -233,7 +246,8 @@ function TabelaBloco({
             })}
             <tbody>
               <tr className="border-t-2 border-grena bg-neutral-50 text-xs font-semibold uppercase text-grena-escuro">
-                <td className="py-2 pr-3">Total geral</td>
+                <td className="py-2 pr-3" />
+                <td className="py-2 pr-3">Total geral ({linhas.length} atletas)</td>
                 <td className="py-2 pr-3" />
                 <td className="py-2 pr-3" />
                 <td className="py-2 pr-3" />
