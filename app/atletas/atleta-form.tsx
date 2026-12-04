@@ -8,6 +8,7 @@ import { TelefoneField } from "@/components/telefone-field";
 import { EnderecoFields } from "@/components/endereco-fields";
 import { PhotoField } from "@/components/photo-field";
 import { ChavePixFields } from "@/components/chave-pix-field";
+import { BancoField } from "@/components/banco-field";
 import { SubmitButton } from "@/components/submit-button";
 import {
   CATEGORIAS_ATLETA,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/auth/categorias-base";
 import { ATLETA_POSICAO_OPTIONS, TAMANHO_UNIFORME_OPTIONS } from "@/lib/validation/schemas";
 import { ATLETA_CLASSIFICACAO_OPTIONS } from "@/lib/futebol/classificacao-atleta";
+import type { BancoCatalogoRow } from "@/lib/supabase/types";
 import type { AtletaFormState } from "./actions";
 
 const initialState: AtletaFormState = {};
@@ -60,12 +62,15 @@ export function AtletaForm({
   defaultValues,
   fotoUrl,
   submitLabel,
+  bancos = [],
 }: {
   action: (prevState: AtletaFormState, formData: FormData) => Promise<AtletaFormState>;
   entityId?: string;
   defaultValues?: Record<string, string>;
   fotoUrl?: string | null;
   submitLabel: string;
+  /** Catálogo de bancos (`bancos_catalogo`) pro select do campo "Banco" — ver `BancoField`. */
+  bancos?: BancoCatalogoRow[];
 }) {
   const [state, formAction] = useFormState(action, initialState);
   const values = state.values ?? defaultValues ?? {};
@@ -489,7 +494,12 @@ export function AtletaForm({
                   nomeTipo="pfChavePixTipo"
                   nomeChave="pfChavePix"
                 />
-                <TextField label="Banco" name="pfBanco" defaultValue={values.pfBanco} error={errors.pfBanco} />
+                <BancoField
+                  bancos={bancos}
+                  defaultValue={values.pfBanco}
+                  error={errors.pfBanco}
+                  novoBancoError={errors.novoBancoNome}
+                />
                 <TextField
                   label="Agência"
                   name="pfAgencia"

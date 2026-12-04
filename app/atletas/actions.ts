@@ -10,6 +10,7 @@ import {
   atletaAnotacaoSchema,
   atletaContatoEmergenciaSchema,
   atletaSchema,
+  NOVO_BANCO_VALUE,
 } from "@/lib/validation/schemas";
 import { normalizeCPF } from "@/lib/validation/cpf";
 import { hojeBrasilia } from "@/lib/data-brasil";
@@ -95,6 +96,7 @@ function parseForm(formData: FormData) {
     pfChavePixTipo: String(formData.get("pfChavePixTipo") ?? ""),
     pfChavePix: String(formData.get("pfChavePix") ?? ""),
     pfBanco: String(formData.get("pfBanco") ?? ""),
+    novoBancoNome: String(formData.get("novoBancoNome") ?? ""),
     pfAgencia: String(formData.get("pfAgencia") ?? ""),
     pfConta: String(formData.get("pfConta") ?? ""),
     recebeComoPj: formData.get("recebeComoPj") === "on",
@@ -162,6 +164,39 @@ function resolverEnderecoOrigem(data: {
   };
 }
 
+/**
+ * Resolve o texto final de `pf_banco` a gravar: se o usuário escolheu "+ Cadastrar novo banco...",
+ * cria (ou reaproveita, se já existir com o mesmo nome) o banco no catálogo `bancos_catalogo` antes
+ * de salvar o atleta — mesmo padrão de `resolveFuncaoId` (app/staff-operacional/actions.ts), com uma
+ * diferença: aqui devolve o NOME do banco (o que é gravado em `atletas.pf_banco`, que continua
+ * texto solto, não virou chave estrangeira), não um id.
+ */
+async function resolveBancoNome(
+  supabase: ReturnType<typeof createClient>,
+  pfBanco: string,
+  novoBancoNome: string,
+): Promise<{ nome?: string; error?: string }> {
+  if (pfBanco !== NOVO_BANCO_VALUE) return { nome: pfBanco };
+
+  const nome = novoBancoNome.trim();
+  const { data: existente } = await supabase
+    .from("bancos_catalogo")
+    .select("nome")
+    .ilike("nome", nome)
+    .maybeSingle();
+
+  if (existente) return { nome: (existente as { nome: string }).nome };
+
+  const { data: criado, error } = await supabase
+    .from("bancos_catalogo")
+    .insert({ nome })
+    .select("nome")
+    .single();
+
+  if (error || !criado) return { error: "Não foi possível cadastrar o novo banco. Tente novamente." };
+  return { nome: (criado as { nome: string }).nome };
+}
+
 function friendlyDbError(error: { code?: string; message: string }): string {
   if (error.code === "23505") {
     if (error.message.includes("cpf")) return "Já existe um atleta cadastrado com este CPF.";
@@ -205,6 +240,9 @@ export async function createAtleta(
 
   const { error: uploadError, path: fotoPath } = await uploadFotoIfPresent(supabase, formData, id);
   if (uploadError) return { error: uploadError, values: raw };
+
+  const bancoResolvido = await resolveBancoNome(supabase, data.pfBanco ?? "", data.novoBancoNome ?? "");
+  if (bancoResolvido.error) return { error: bancoResolvido.error, values: raw };
 
   const { error } = await supabase.from("atletas").insert({
     id,
@@ -255,7 +293,7 @@ export async function createAtleta(
     recebe_como_pf: data.recebeComoPf,
     pf_chave_pix_tipo: data.pfChavePixTipo || null,
     pf_chave_pix: data.pfChavePix || null,
-    pf_banco: data.pfBanco || null,
+    pf_banco: bancoResolvido.nome || null,
     pf_agencia: data.pfAgencia || null,
     pf_conta: data.pfConta || null,
     recebe_como_pj: data.recebeComoPj,
@@ -307,6 +345,9 @@ export async function updateAtleta(
   const { error: uploadError, path: fotoPath } = await uploadFotoIfPresent(supabase, formData, id);
   if (uploadError) return { error: uploadError, values: raw };
 
+  const bancoResolvido = await resolveBancoNome(supabase, data.pfBanco ?? "", data.novoBancoNome ?? "");
+  if (bancoResolvido.error) return { error: bancoResolvido.error, values: raw };
+
   const updatePayload: Record<string, unknown> = {
     categoria: data.categoria,
     nome_completo: data.nomeCompleto,
@@ -354,7 +395,7 @@ export async function updateAtleta(
     recebe_como_pf: data.recebeComoPf,
     pf_chave_pix_tipo: data.pfChavePixTipo || null,
     pf_chave_pix: data.pfChavePix || null,
-    pf_banco: data.pfBanco || null,
+    pf_banco: bancoResolvido.nome || null,
     pf_agencia: data.pfAgencia || null,
     pf_conta: data.pfConta || null,
     recebe_como_pj: data.recebeComoPj,

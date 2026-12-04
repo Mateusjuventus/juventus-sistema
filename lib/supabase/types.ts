@@ -689,6 +689,14 @@ export interface StaffFuncaoCatalogoRow {
   created_at: string;
 }
 
+/** Catálogo de bancos do campo "Banco" (Dados de Pagamento PF) do cadastro de Atleta — ver
+ * 0170_bancos_catalogo.sql e `components/banco-field.tsx`. */
+export interface BancoCatalogoRow {
+  id: string;
+  nome: string;
+  created_at: string;
+}
+
 export type StaffChavePixTipo = "cpf" | "cnpj" | "email" | "telefone" | "aleatoria";
 
 export interface StaffOperacionalRow {

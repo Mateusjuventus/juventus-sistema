@@ -18,6 +18,7 @@ import type {
   AtletaContratoGatilhoRow,
   AtletaContratoRow,
   AtletaRow,
+  BancoCatalogoRow,
 } from "@/lib/supabase/types";
 import { AtletaForm } from "../atleta-form";
 import { updateAtleta, deleteAtleta, adicionarContatoEmergencia, removerContatoEmergencia } from "../actions";
@@ -60,7 +61,7 @@ const TABELAS_JOGO_BASE = {
  * "Iniciação") pra cobrir contratos de qualquer categoria no histórico. */
 export default async function EditarAtletaPage({ params }: { params: { id: string } }) {
   const supabase = createClient();
-  const [{ data }, { data: contatosData }, { data: contratosData }] = await Promise.all([
+  const [{ data }, { data: contatosData }, { data: contratosData }, { data: bancosData }] = await Promise.all([
     supabase.from("atletas").select("*").eq("id", params.id).single(),
     supabase
       .from("atleta_contatos_emergencia")
@@ -72,6 +73,8 @@ export default async function EditarAtletaPage({ params }: { params: { id: strin
       .select("*")
       .eq("atleta_id", params.id)
       .order("created_at", { ascending: false }),
+    // Catálogo de bancos pro select do campo "Banco" (ver `BancoField`/0170_bancos_catalogo.sql).
+    supabase.from("bancos_catalogo").select("*").order("nome", { ascending: true }),
   ]);
 
   if (!data) notFound();
@@ -79,6 +82,7 @@ export default async function EditarAtletaPage({ params }: { params: { id: strin
   const atleta = data as AtletaRow;
   const contatos = (contatosData ?? []) as AtletaContatoEmergenciaRow[];
   const contratos = (contratosData ?? []) as AtletaContratoRow[];
+  const bancos = (bancosData ?? []) as BancoCatalogoRow[];
 
   // Evolução salarial é presa a `contrato_id`, não a `atleta_id` (ver docs/superpowers/specs/
   // 2026-11-04-contrato-atleta-extensoes-design.md) — mesma lógica de `[id]/ver/page.tsx`.
@@ -186,6 +190,7 @@ export default async function EditarAtletaPage({ params }: { params: { id: strin
           defaultValues={defaultValues}
           fotoUrl={fotoUrl}
           submitLabel="Salvar alterações"
+          bancos={bancos}
         />
       </div>
 

@@ -152,6 +152,12 @@ const origemEnderecoFields = {
  * aqui não distingue por categoria, então um envio do Profissional sempre chega com esses campos
  * vazios/`undefined`, o que já é válido (todos opcionais). RG/CPF/data de nascimento são
  * obrigatórios pras duas categorias, sem exceção. */
+/** Valor sentinela do <select> de "Banco" no cadastro de Atleta (ver `components/banco-field.tsx`)
+ * pra indicar "+ Cadastrar novo banco..." em vez de um banco já existente no catálogo
+ * `bancos_catalogo` — mesmo padrão de NOVA_FUNCAO_VALUE (mais abaixo, Staff) e
+ * ESTOQUE_ITEM_NOVO_VALUE. Ver `resolveBancoNome` em app/atletas/actions.ts. */
+export const NOVO_BANCO_VALUE = "__novo_banco__";
+
 export const atletaSchema = z
   .object({
     // Profissional ou uma das 7 categorias da Base — ver `CATEGORIAS_ATLETA` em
@@ -240,7 +246,15 @@ export const atletaSchema = z
     recebeComoPf: z.boolean().default(false),
     pfChavePixTipo: chavePixTipoField,
     pfChavePix: z.string().optional().or(z.literal("")),
+    // "Banco" virou um <select> alimentado pelo catálogo `bancos_catalogo` (pedido do Mateus em
+    // 03/12/2026, pra acabar com a divergência de texto livre — ver 0170_bancos_catalogo.sql e
+    // `components/banco-field.tsx`), com a mesma opção "+ Cadastrar novo banco..." já usada em
+    // Função/Staff e Item de Estoque: `pfBanco` continua sendo o texto final (nome do banco) que vai
+    // pro banco de dados, exceto quando o valor é o sentinela `NOVO_BANCO_VALUE` — nesse caso
+    // `novoBancoNome` traz o nome digitado, resolvido (cadastrado no catálogo se for novo) em
+    // `resolveBancoNome` (app/atletas/actions.ts) antes de gravar.
     pfBanco: z.string().optional().or(z.literal("")),
+    novoBancoNome: z.string().optional().or(z.literal("")),
     pfAgencia: z.string().optional().or(z.literal("")),
     pfConta: z.string().optional().or(z.literal("")),
     recebeComoPj: z.boolean().default(false),
@@ -278,6 +292,10 @@ export const atletaSchema = z
     (data) => data.recebeComoPf !== true || Boolean(data.pfBanco?.trim()),
     { message: "Informe o banco", path: ["pfBanco"] },
   )
+  .refine((data) => data.pfBanco !== NOVO_BANCO_VALUE || Boolean(data.novoBancoNome?.trim()), {
+    message: "Informe o nome do novo banco",
+    path: ["novoBancoNome"],
+  })
   .refine(
     (data) => data.recebeComoPf !== true || Boolean(data.pfAgencia?.trim()),
     { message: "Informe a agência", path: ["pfAgencia"] },
