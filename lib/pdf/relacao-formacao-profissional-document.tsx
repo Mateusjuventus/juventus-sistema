@@ -186,13 +186,33 @@ const styles = StyleSheet.create({
     borderTopColor: CORES.grena,
   },
   totalGeralTexto: { fontWeight: 700, color: CORES.grenaEscuro, textTransform: "uppercase" },
+  // Pedido do Mateus em 03/12/2026 (4ª vez no mesmo dia): resumo com a quantidade de atletas e os
+  // valores totais de cada bloco (Formação/Profissional) logo no topo do documento, não só no fim
+  // de cada tabela (que continua tendo o próprio "Total geral" — este resumo é hoje só um atalho
+  // visual pra quem abre o PDF e quer o número de cara, sem descer até o fim de cada tabela).
+  resumoRow: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+    backgroundColor: "#EEF0F2",
+    borderRadius: 3,
+    paddingVertical: 8,
+    marginTop: 6,
+    marginBottom: 10,
+  },
+  resumoItem: { alignItems: "center", paddingHorizontal: 10 },
+  resumoValor: { fontSize: 13, fontWeight: 700, color: CORES.grenaEscuro },
+  resumoLabel: { fontSize: 6.5, color: "#525252", textTransform: "uppercase", letterSpacing: 0.5, marginTop: 2 },
 });
 
 interface ColunaDef {
   chave: string;
   label: string;
   largura: number;
-  valor: (l: LinhaRelacao) => string;
+  // `numero` é a posição do atleta dentro da SUA categoria (1, 2, 3...), reiniciando a cada
+  // categoria — ver nota da coluna "Nº" e `grupo.linhas.map` em `TabelaBloco`. Só a coluna "numero"
+  // usa esse segundo argumento; as demais colunas continuam declarando só `(l) => ...`, o que é
+  // válido em TS (é seguro aceitar uma função com menos parâmetros do que o tipo declara).
+  valor: (l: LinhaRelacao, numero: number) => string;
 }
 
 // Larguras pensadas pra caber em A4 paisagem (841.89 - 2*32 de padding da página - 2*8 de padding
@@ -207,6 +227,11 @@ interface ColunaDef {
 function construirColunasFormacao(temPj: boolean): ColunaDef[] {
   const fixas: ColunaDef[] = temPj
     ? [
+        // Pedido do Mateus em 03/12/2026 (4ª vez no mesmo dia): numerar o atleta dentro da própria
+        // categoria (1, 2, 3...), reiniciando a cada categoria — não é uma numeração corrida do
+        // bloco inteiro. Por isso o valor vem do 2º argumento (`numero`), calculado em `TabelaBloco`
+        // a partir da posição do atleta dentro de `grupo.linhas`, não de um campo do banco.
+        { chave: "numero", label: "Nº", largura: 14, valor: (_l, numero) => String(numero) },
         { chave: "nome", label: "Nome", largura: 50, valor: (l) => l.atleta.nomeCompleto },
         { chave: "categoria", label: "Categ.", largura: 30, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
         // CPF formatado ("123.456.789-00", 14 caracteres sem espaço pra quebrar linha) precisa de
@@ -224,6 +249,7 @@ function construirColunasFormacao(temPj: boolean): ColunaDef[] {
         { chave: "total", label: "Valor Total", largura: 32, valor: (l) => formatMoeda(l.valorTotal) },
       ]
     : [
+        { chave: "numero", label: "Nº", largura: 16, valor: (_l, numero) => String(numero) },
         { chave: "nome", label: "Nome", largura: 72, valor: (l) => l.atleta.nomeCompleto },
         { chave: "categoria", label: "Categ.", largura: 42, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
         { chave: "cpf", label: "CPF", largura: 54, valor: (l) => (l.atleta.cpf ? formatCPF(l.atleta.cpf) : "—") },
@@ -276,6 +302,8 @@ function construirColunasFormacao(temPj: boolean): ColunaDef[] {
 function construirColunasProfissional(temPj: boolean): ColunaDef[] {
   const fixas: ColunaDef[] = temPj
     ? [
+        // Ver nota da coluna "Nº" em `construirColunasFormacao`.
+        { chave: "numero", label: "Nº", largura: 12, valor: (_l, numero) => String(numero) },
         { chave: "nome", label: "Nome", largura: 38, valor: (l) => l.atleta.nomeCompleto },
         { chave: "categoria", label: "Categ.", largura: 38, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
         // Mesmo caso do CNPJ/Total abaixo: 36pt ainda estourava pra coluna de nascimento no teste
@@ -312,6 +340,7 @@ function construirColunasProfissional(temPj: boolean): ColunaDef[] {
         { chave: "total", label: "Total", largura: 36, valor: (l) => formatMoeda(l.valorTotal) },
       ]
     : [
+        { chave: "numero", label: "Nº", largura: 14, valor: (_l, numero) => String(numero) },
         { chave: "nome", label: "Nome", largura: 50, valor: (l) => l.atleta.nomeCompleto },
         { chave: "categoria", label: "Categ.", largura: 38, valor: (l) => categoriaAtletaLabel(l.atleta.categoria) },
         { chave: "cpf", label: "CPF", largura: 48, valor: (l) => (l.atleta.cpf ? formatCPF(l.atleta.cpf) : "—") },
@@ -450,7 +479,7 @@ function TabelaBloco({
                     {categoriaAtletaLabel(grupo.categoria)} ({grupo.linhas.length})
                   </Text>
                 </View>
-                {grupo.linhas.map((l) => (
+                {grupo.linhas.map((l, idx) => (
                   // `wrap={false}` — achado ao testar o pior caso (Profissional + PJ, 21 colunas):
                   // sem isso, uma linha alta o bastante (nome comprido quebrando em várias linhas,
                   // mais comum agora que as colunas ficaram mais estreitas) podia cair bem no limite
@@ -461,7 +490,7 @@ function TabelaBloco({
                   <View style={styles.tableRow} key={l.atleta.id} wrap={false}>
                     {colunasVisiveis.map((c) => (
                       <Text key={c.chave} style={[styles.col, c.chave === "nome" ? estiloCelulaNome : estiloCelula, { width: c.largura }]}>
-                        {c.valor(l)}
+                        {c.valor(l, idx + 1)}
                       </Text>
                     ))}
                   </View>
@@ -500,6 +529,8 @@ export function RelacaoFormacaoProfissionalDocument({
   profissional: LinhaRelacao[];
   geradoEm: Date;
 }) {
+  const valorTotalFormacao = formacao.reduce((soma, l) => soma + l.valorTotal, 0);
+  const valorTotalProfissional = profissional.reduce((soma, l) => soma + l.valorTotal, 0);
   return (
     <Document>
       {/* Pedido do Mateus em 03/12/2026: com os dados de pagamento totalmente separados em colunas
@@ -515,6 +546,25 @@ export function RelacaoFormacaoProfissionalDocument({
         ) : null}
         <Text style={styles.titulo}>Relação de Atletas — Formação e Profissional</Text>
         <Text style={styles.subtitulo}>Futebol de Base — Financeiro/Controladoria</Text>
+
+        <View style={styles.resumoRow}>
+          <View style={styles.resumoItem}>
+            <Text style={styles.resumoValor}>{formacao.length}</Text>
+            <Text style={styles.resumoLabel}>Atletas Formação</Text>
+          </View>
+          <View style={styles.resumoItem}>
+            <Text style={styles.resumoValor}>{profissional.length}</Text>
+            <Text style={styles.resumoLabel}>Atletas Profissional</Text>
+          </View>
+          <View style={styles.resumoItem}>
+            <Text style={styles.resumoValor}>{formatMoeda(valorTotalFormacao)}</Text>
+            <Text style={styles.resumoLabel}>Valor Total Formação</Text>
+          </View>
+          <View style={styles.resumoItem}>
+            <Text style={styles.resumoValor}>{formatMoeda(valorTotalProfissional)}</Text>
+            <Text style={styles.resumoLabel}>Valor Total Profissional</Text>
+          </View>
+        </View>
 
         <TabelaBloco titulo="Formação" linhas={formacao} construirColunas={construirColunasFormacao} />
         <TabelaBloco titulo="Profissional" linhas={profissional} construirColunas={construirColunasProfissional} />
