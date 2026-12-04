@@ -531,6 +531,9 @@ export function RelacaoFormacaoProfissionalDocument({
 }) {
   const valorTotalFormacao = formacao.reduce((soma, l) => soma + l.valorTotal, 0);
   const valorTotalProfissional = profissional.reduce((soma, l) => soma + l.valorTotal, 0);
+  // Pedido do Mateus em 04/12/2026: além dos dois valores separados, o total geral (soma dos dois)
+  // também no resumo do topo.
+  const valorTotalGeral = valorTotalFormacao + valorTotalProfissional;
   return (
     <Document>
       {/* Pedido do Mateus em 03/12/2026: com os dados de pagamento totalmente separados em colunas
@@ -563,6 +566,10 @@ export function RelacaoFormacaoProfissionalDocument({
           <View style={styles.resumoItem}>
             <Text style={styles.resumoValor}>{formatMoeda(valorTotalProfissional)}</Text>
             <Text style={styles.resumoLabel}>Valor Total Profissional</Text>
+          </View>
+          <View style={styles.resumoItem}>
+            <Text style={styles.resumoValor}>{formatMoeda(valorTotalGeral)}</Text>
+            <Text style={styles.resumoLabel}>Valor Total</Text>
           </View>
         </View>
 

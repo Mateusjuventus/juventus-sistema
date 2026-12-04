@@ -49,6 +49,18 @@ function campoPj(valor: string | null, recebeComoPj: boolean): string {
   return recebeComoPj ? campo(valor) : "";
 }
 
+/** Mesmo componente/estilo de resumo já usado em `app/financeiro/page.tsx` — pedido do Mateus em
+ * 04/12/2026 pra repetir no painel (tela) o mesmo resumo de quantidade/valores que já tinha sido
+ * colocado no topo do PDF (ver `RelacaoFormacaoProfissionalDocument`), não só no documento gerado. */
+function StatCard({ label, valor }: { label: string; valor: string }) {
+  return (
+    <div className="card p-4">
+      <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">{label}</p>
+      <p className="mt-1 text-2xl font-bold text-grena-escuro">{valor}</p>
+    </div>
+  );
+}
+
 /** Agrupa qualquer lista por categoria (na mesma ordem canônica de `CATEGORIAS_ATLETA`) — pedido do
  * Mateus em 03/12/2026 pras duas listas soltas de baixo da tela ("Incluído manualmente, mas sem
  * contrato vigente" e "Exceções ativas") agruparem por categoria igual a tabela principal já faz
@@ -328,6 +340,13 @@ export default async function RelacaoFormacaoProfissionalPage() {
   const { formacao, profissional } = agruparPorBloco(listaFinal);
   const semContrato = atletasSemContratoParaAviso(listaFinal);
 
+  // Resumo pro painel (mesmos números do resumo que já existe no topo do PDF, ver comentário de
+  // `StatCard` acima) — calculado aqui (e não dentro de `TabelaBloco`) porque o bloco inteiro
+  // (Formação e Profissional) precisa entrar na soma do "Valor Total" geral, não só um bloco.
+  const valorTotalFormacao = formacao.reduce((soma, l) => soma + valorTotalContrato(l.contrato), 0);
+  const valorTotalProfissional = profissional.reduce((soma, l) => soma + valorTotalContrato(l.contrato), 0);
+  const valorTotalGeral = valorTotalFormacao + valorTotalProfissional;
+
   const idsNaLista = new Set(listaFinal.map((a) => a.id));
   const candidatosFora: AtletaCandidato[] = atletas
     .filter((a) => !idsNaLista.has(a.id))
@@ -351,6 +370,14 @@ export default async function RelacaoFormacaoProfissionalPage() {
         <a href="/base/relatorios/formacao-profissional/export" className="btn-secondary">
           Baixar Excel
         </a>
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <StatCard label="Atletas Formação" valor={String(formacao.length)} />
+        <StatCard label="Atletas Profissional" valor={String(profissional.length)} />
+        <StatCard label="Valor Total Formação" valor={formatMoeda(valorTotalFormacao)} />
+        <StatCard label="Valor Total Profissional" valor={formatMoeda(valorTotalProfissional)} />
+        <StatCard label="Valor Total" valor={formatMoeda(valorTotalGeral)} />
       </div>
 
       <div className="mt-6 space-y-4">
