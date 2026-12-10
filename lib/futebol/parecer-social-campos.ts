@@ -7,6 +7,12 @@
  * campos individuais dentro da mesma lista (não seções à parte). "Atendimentos" fica de fora deste
  * catálogo de propósito — não é opcional (pedido anterior do Mateus pra nunca esquecer isso no
  * relatório), então nunca aparece como checkbox, sempre entra.
+ *
+ * Revisão de 10/12/2026 (mesmo dia): Mateus viu o modal e apontou "falta os demais dados" — o
+ * catálogo inicial só cobria RG/CPF/telefone/email/naturalidade/escola/alergia/salário, mas a ficha
+ * do atleta (`app/base/assistencia-social/[id]/page.tsx`) também mostra "Mora no alojamento do
+ * clube" e o bloco "Responsáveis" (nome/telefone/email de mãe e pai) — todos entraram aqui também,
+ * um campo por vez (mesma granularidade dos demais).
  */
 
 export interface CampoParecerSocial {
@@ -21,8 +27,15 @@ export const CAMPOS_PARECER_SOCIAL: CampoParecerSocial[] = [
   { chave: "email", label: "Email" },
   { chave: "naturalidade", label: "Naturalidade" },
   { chave: "escola", label: "Escola" },
+  { chave: "alojamento", label: "Mora no alojamento do clube" },
   { chave: "alergia", label: "Alergia a medicamento" },
   { chave: "salario", label: "Salário (CTPS)" },
+  { chave: "mae_nome", label: "Nome da mãe" },
+  { chave: "mae_telefone", label: "Telefone da mãe" },
+  { chave: "mae_email", label: "Email da mãe" },
+  { chave: "pai_nome", label: "Nome do pai" },
+  { chave: "pai_telefone", label: "Telefone do pai" },
+  { chave: "pai_email", label: "Email do pai" },
   { chave: "endereco_atual", label: "Endereço atual" },
   { chave: "endereco_origem", label: "Endereço de origem" },
   { chave: "contato_emergencia", label: "Contato de emergência" },

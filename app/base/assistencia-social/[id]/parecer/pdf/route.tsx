@@ -123,6 +123,9 @@ export async function GET(request: Request, { params }: { params: { id: string }
     });
   }
   if (campos.has("escola")) dadosPessoais.push({ label: "Escola", valor: atleta.escola });
+  if (campos.has("alojamento")) {
+    dadosPessoais.push({ label: "Mora no alojamento do clube", valor: atleta.alojado ? "Sim" : "Não" });
+  }
   if (campos.has("alergia")) {
     dadosPessoais.push({
       label: "Alergia a medicamento",
@@ -134,6 +137,16 @@ export async function GET(request: Request, { params }: { params: { id: string }
     const salario = vigente && !contratoVazio(vigente) ? formatMoeda(vigente.salario_ctps) : null;
     dadosPessoais.push({ label: "Salário (CTPS)", valor: salario });
   }
+  if (campos.has("mae_nome")) dadosPessoais.push({ label: "Nome da mãe", valor: atleta.mae_nome });
+  if (campos.has("mae_telefone")) {
+    dadosPessoais.push({ label: "Telefone da mãe", valor: atleta.mae_telefone ? formatTelefone(atleta.mae_telefone) : null });
+  }
+  if (campos.has("mae_email")) dadosPessoais.push({ label: "Email da mãe", valor: atleta.email_mae });
+  if (campos.has("pai_nome")) dadosPessoais.push({ label: "Nome do pai", valor: atleta.pai_nome });
+  if (campos.has("pai_telefone")) {
+    dadosPessoais.push({ label: "Telefone do pai", valor: atleta.pai_telefone ? formatTelefone(atleta.pai_telefone) : null });
+  }
+  if (campos.has("pai_email")) dadosPessoais.push({ label: "Email do pai", valor: atleta.email_pai });
 
   const origem: EnderecoEstruturado = {
     logradouro: atleta.origem_logradouro,
