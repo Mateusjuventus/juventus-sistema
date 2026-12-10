@@ -89,6 +89,13 @@ export function AtendimentoItem({
         {atendimento.encaminhamento ? (
           <span className="mt-0.5 text-xs text-neutral-400">Encaminhamento: {atendimento.encaminhamento}</span>
         ) : null}
+        {/* Quem registrou — substitui a antiga assinatura única do Parecer Social (pedido do
+            Mateus em 10/12/2026: "só identificar quem foi o responsável pelos atendimentos"). Só
+            atendimentos lançados a partir de 0171_assistencia_social_autoria_atendimento.sql têm
+            esse nome; os mais antigos ficam sem a linha. */}
+        {atendimento.criado_por_nome ? (
+          <span className="mt-0.5 text-[11px] text-neutral-400">Atendido por {atendimento.criado_por_nome}</span>
+        ) : null}
       </button>
     );
   }

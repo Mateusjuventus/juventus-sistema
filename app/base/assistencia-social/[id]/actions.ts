@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { nomeDaContaAtual } from "@/lib/auth/perfis";
 
 export interface AssistenciaSocialFormState {
   error?: string;
@@ -36,6 +37,10 @@ export async function registrarAtendimento(
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  // Pedido do Mateus em 10/12/2026: em vez da assinatura única (fixa por atleta, não refletia
+  // atendimentos lançados depois dela), cada atendimento guarda quem o registrou — mesmo padrão de
+  // `criado_por_nome` já usado em `atleta_anotacoes`/`atleta_contratos`.
+  const criadoPorNome = await nomeDaContaAtual(supabase);
 
   const { error } = await supabase.from("assistencia_social_atendimentos").insert({
     atleta_id: atletaId,
@@ -43,6 +48,7 @@ export async function registrarAtendimento(
     anotacoes,
     encaminhamento,
     created_by: user?.id ?? null,
+    criado_por_nome: criadoPorNome,
   });
   if (error) return { error: `Não foi possível salvar o atendimento. Tente novamente. (${error.message})` };
 

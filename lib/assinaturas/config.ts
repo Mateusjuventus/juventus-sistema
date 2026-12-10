@@ -15,7 +15,6 @@ import type { SolicitacaoTipo } from "@/lib/supabase/types";
 export type TipoDocumento =
   | "dispensa_base"
   | "parecer_captacao_base"
-  | "parecer_social"
   | "orcamento_jogo"
   | "despesas_jogo"
   | "solicitacao";
@@ -32,13 +31,13 @@ const PAPEIS_FIXOS: Partial<Record<TipoDocumento, PapelEsperado[]>> = {
     { papel: "treinador", rotulo: "Treinador / Responsável pela avaliação" },
     { papel: "departamento", rotulo: "Departamento de Futebol de Base" },
   ],
-  // Assinatura única, por botão explícito na ficha do atleta — qualquer um com o módulo liberado
-  // pode assinar (sem fluxo de aprovação de terceiros nem vínculo obrigatório com um cadastro
-  // específico de "Assistente Social", que não existe como papel à parte no sistema — ver
-  // docs/superpowers/specs/2026-10-05-assistencia-social-e-demandas-design.md, Parte 1). Deixou de
-  // ser automática em 05/10: auto-assinar em toda visualização do PDF gravava o nome de quem quer
-  // que abrisse o PDF, não necessariamente a Assistente Social de verdade.
-  parecer_social: [{ papel: "assistente_social", rotulo: "Assistente Social" }],
+  // `parecer_social` teve uma assinatura única aqui (05/10 a 10/12/2026) — removida a pedido do
+  // Mateus: uma assinatura por ATLETA (nunca refletia os atendimentos lançados depois dela) não
+  // fazia sentido pra um documento que cresce com o tempo. "acho que não precisa de assinatura,
+  // somente identificar quem foi o responsável pelos atendimentos" — ver `criado_por_nome` em
+  // `assistencia_social_atendimentos` (0171_assistencia_social_autoria_atendimento.sql) no lugar
+  // disso. Linhas antigas assinadas continuam em `assinaturas_documento`, só não são mais lidas por
+  // nenhuma tela (`buscarPendenciasDoUsuario` nunca consultou esse tipo).
 };
 
 /**

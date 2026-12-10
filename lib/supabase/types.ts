@@ -2864,6 +2864,11 @@ export interface AssistenciaSocialAtendimentoRow {
   anotacoes: string;
   encaminhamento: string | null;
   created_by: string | null;
+  /** Nome de quem registrou o atendimento, capturado no momento (mesmo padrão de `criado_por_nome`
+   * em `atleta_anotacoes`/`atleta_contratos`) — ver 0171_assistencia_social_autoria_atendimento.sql.
+   * Substitui a antiga assinatura única do Parecer Social (fixa por atleta, nunca refletia novos
+   * atendimentos lançados depois dela). */
+  criado_por_nome: string | null;
   created_at: string;
   updated_at: string;
 }

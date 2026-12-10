@@ -17,6 +17,13 @@ function alternarNoConjunto<T>(atual: Set<T>, valor: T): Set<T> {
   return novo;
 }
 
+/** Borda do card pra sinalizar "Dispensado" quando o atleta continua `ativo` (ex.: dispensa recém-
+ * lançada, antes de alguém marcar como inativo) — quem já está `ativo === false` ganha o
+ * acinzentado + selo "Inativo" do próprio `AtletaCard`, então essa borda extra só entra nesse caso
+ * pra não duplicar sinal. Âmbar por já ser a cor de "atenção" usada noutros selos do sistema (ex.:
+ * "a vencer"). */
+const BORDA_DISPENSADO = "border-amber-500";
+
 /**
  * Grade de cards + busca por nome + filtro de categoria em cartões (ver docs/superpowers/specs/
  * 2026-10-05-assistencia-social-e-demandas-design.md, Parte 1, e
@@ -26,37 +33,49 @@ function alternarNoConjunto<T>(atual: Set<T>, valor: T): Set<T> {
  * `fisioterapia-listagem.tsx`. Diferente da Fisioterapia, aqui o clique navega direto pra ficha
  * (`href` do próprio `AtletaCard`, `as="link"` padrão) — não há modal intermediário, porque não
  * existe aqui um resumo rápido equivalente ao "Histórico de Status" que justifique um.
+ *
+ * Desde 10/12/2026: dispensados/inativos vêm junto no `atletas` recebido (a página server-side não
+ * filtra mais por `ativo`), mas ficam escondidos por padrão atrás do checkbox "Mostrar dispensados/
+ * inativos" — pedido do Mateus: "filtro separado, mas cada um no card da sua categoria" (não um
+ * grupo à parte, continuam dentro do filtro de categoria de sempre).
  */
 export function AssistenciaSocialListagem({ atletas }: { atletas: AssistenciaSocialAtletaItem[] }) {
   const [busca, setBusca] = useState("");
   const [categoriaSel, setCategoriaSel] = useState<Set<CategoriaBase>>(new Set());
+  const [mostrarInativos, setMostrarInativos] = useState(false);
   const buscaNormalizada = busca.trim().toLowerCase();
+
+  const atletasVisiveis = useMemo(
+    () => (mostrarInativos ? atletas : atletas.filter((a) => a.ativo !== false && !a.dispensado)),
+    [atletas, mostrarInativos],
+  );
 
   const contagensCategoria = useMemo(() => {
     const mapa = new Map<CategoriaBase, number>();
-    for (const a of atletas) {
+    for (const a of atletasVisiveis) {
       mapa.set(a.categoria as CategoriaBase, (mapa.get(a.categoria as CategoriaBase) ?? 0) + 1);
     }
     return mapa;
-  }, [atletas]);
+  }, [atletasVisiveis]);
 
   const atletasFiltrados = useMemo(
     () =>
-      atletas.filter((a) => {
+      atletasVisiveis.filter((a) => {
         if (categoriaSel.size > 0 && !categoriaSel.has(a.categoria as CategoriaBase)) return false;
         if (buscaNormalizada) {
           return nomeExibido({ apelido: a.apelido, nome_completo: a.nome }).toLowerCase().includes(buscaNormalizada);
         }
         return true;
       }),
-    [atletas, categoriaSel, buscaNormalizada],
+    [atletasVisiveis, categoriaSel, buscaNormalizada],
   );
 
   const algumFiltroAtivo = categoriaSel.size > 0 || buscaNormalizada.length > 0;
+  const quantosEscondidos = atletas.length - atletasVisiveis.length;
 
   return (
     <div>
-      {atletas.length > 0 ? (
+      {atletasVisiveis.length > 0 ? (
         <div className="card mb-3 p-4">
           <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
             Categoria · clique para filtrar (uma ou mais)
@@ -66,7 +85,7 @@ export function AssistenciaSocialListagem({ atletas }: { atletas: AssistenciaSoc
               const count = contagensCategoria.get(value) ?? 0;
               if (count === 0) return null;
               const ativo = categoriaSel.has(value);
-              const percentual = Math.round((count / atletas.length) * 100);
+              const percentual = Math.round((count / atletasVisiveis.length) * 100);
               return (
                 <button
                   key={value}
@@ -115,16 +134,35 @@ export function AssistenciaSocialListagem({ atletas }: { atletas: AssistenciaSoc
         >
           Limpar filtros
         </button>
+        <label className="ml-auto flex items-center gap-1.5 text-sm text-neutral-600">
+          <input
+            type="checkbox"
+            checked={mostrarInativos}
+            onChange={(e) => setMostrarInativos(e.target.checked)}
+            className="h-4 w-4 rounded border-neutral-300 text-grena focus:ring-grena"
+          />
+          Mostrar dispensados/inativos
+          {!mostrarInativos && quantosEscondidos > 0 ? (
+            <span className="text-neutral-400">({quantosEscondidos})</span>
+          ) : null}
+        </label>
       </div>
 
       {atletasFiltrados.length === 0 ? (
         <p className="mt-6 rounded-md bg-neutral-50 px-3 py-2 text-sm text-neutral-500">
-          {atletas.length === 0 ? "Nenhum atleta ativo cadastrado na Base ainda." : "Nenhum atleta encontrado com esses filtros."}
+          {atletas.length === 0 ? "Nenhum atleta cadastrado na Base ainda." : "Nenhum atleta encontrado com esses filtros."}
         </p>
       ) : (
         <div className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(116px,1fr))] gap-2">
           {atletasFiltrados.map((atleta) => (
-            <AtletaCard key={atleta.id} atleta={atleta} href={atleta.href} mostrarCpf={false} mostrarContrato={false} />
+            <AtletaCard
+              key={atleta.id}
+              atleta={atleta}
+              href={atleta.href}
+              mostrarCpf={false}
+              mostrarContrato={false}
+              corBordaExtra={atleta.dispensado && atleta.ativo !== false ? BORDA_DISPENSADO : undefined}
+            />
           ))}
         </div>
       )}
