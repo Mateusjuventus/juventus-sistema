@@ -127,6 +127,7 @@ export default async function ConvocacaoBasePage({
       <ConvocacaoFormBase
         action={saveConvocacaoBase}
         jogoId={jogo.id}
+        competicao={jogo.competicao}
         atletas={atletasComFoto}
         comissao={comissao}
         atletaStatusMap={atletaStatusMap}

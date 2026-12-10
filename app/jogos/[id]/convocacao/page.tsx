@@ -112,6 +112,7 @@ export default async function ConvocacaoPage({ params }: { params: { id: string 
       <ConvocacaoForm
         action={saveConvocacao}
         jogoId={jogo.id}
+        competicao={jogo.competicao}
         atletas={atletasComFoto}
         comissao={comissao}
         atletaStatusMap={atletaStatusMap}

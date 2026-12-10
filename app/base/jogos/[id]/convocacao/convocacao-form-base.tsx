@@ -7,6 +7,7 @@ import { AtletaAvatarCirculo } from "@/components/atleta-avatar";
 import { categoriaDaPosicao, corCategoriaPosicao, siglaCategoriaPosicao } from "@/lib/futebol/categoria-posicao";
 import type { AtletaRow, ComissaoTecnicaRow } from "@/lib/supabase/types";
 import { nomeExibido, ordenarPorNomeExibido } from "@/lib/futebol/nome-atleta";
+import { ehAmistoso } from "@/lib/futebol/amistoso";
 import type { ConvocacaoFormState } from "@/lib/jogos-base/convocacao-actions";
 
 const initialState: ConvocacaoFormState = {};
@@ -164,6 +165,7 @@ function LinhaConvocado({
 export function ConvocacaoFormBase({
   action,
   jogoId,
+  competicao,
   atletas,
   comissao,
   atletaStatusMap,
@@ -173,6 +175,9 @@ export function ConvocacaoFormBase({
 }: {
   action: (prevState: ConvocacaoFormState, formData: FormData) => Promise<ConvocacaoFormState>;
   jogoId: string;
+  /** `jogos.competicao` — ver `lib/futebol/amistoso.ts`: quando é "Amistoso", o limite de reservas
+   * (banco) não se aplica (só o de titulares, que é regra de futebol, não documental). */
+  competicao: string;
   atletas: AtletaComFoto[];
   comissao: ComissaoTecnicaRow[];
   atletaStatusMap: Record<string, "titular" | "reserva">;
@@ -180,6 +185,7 @@ export function ConvocacaoFormBase({
   comissaoSelecionados: Set<string>;
   capitaoAtletaId: string | null;
 }) {
+  const amistoso = ehAmistoso(competicao);
   const [state, formAction] = useFormState(action, initialState);
 
   const [aba, setAba] = useState<"atletas" | "staff">("atletas");
@@ -225,7 +231,9 @@ export function ConvocacaoFormBase({
     .filter((a): a is AtletaComFoto => Boolean(a));
 
   const titularCheio = titularesList.length >= TITULARES_MAX;
-  const reservaCheia = reservasList.length >= RESERVAS_MAX;
+  // Amistoso ("jogos.competicao" == "Amistoso", ver `ehAmistoso`) não tem limite de reservas —
+  // pedido do Mateus em 10/12/2026. Titular continua em 11 (regra de futebol).
+  const reservaCheia = !amistoso && reservasList.length >= RESERVAS_MAX;
 
   function adicionar(atletaId: string, titular: boolean) {
     if (titular && titularCheio) return;
@@ -405,8 +413,13 @@ export function ConvocacaoFormBase({
               <h2 className="text-sm font-semibold uppercase tracking-wide text-grena">
                 Reservas{" "}
                 <span className={reservaCheia ? "text-dourado" : "text-neutral-400"}>
-                  ({reservasList.length}/{RESERVAS_MAX})
+                  {amistoso ? `(${reservasList.length})` : `(${reservasList.length}/${RESERVAS_MAX})`}
                 </span>
+                {amistoso ? (
+                  <span className="ml-1 text-[10px] font-medium normal-case text-neutral-400">
+                    (amistoso, sem limite)
+                  </span>
+                ) : null}
               </h2>
               <div className="space-y-2">
                 {reservasList.map((a) => (

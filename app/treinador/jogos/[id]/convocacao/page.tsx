@@ -122,6 +122,7 @@ export default async function TreinadorConvocacaoPage({ params }: { params: { id
         <ConvocacaoFormBase
           action={saveConvocacaoBase}
           jogoId={jogo.id}
+          competicao={jogo.competicao}
           atletas={atletasComFoto}
           comissao={comissao}
           atletaStatusMap={atletaStatusMap}
