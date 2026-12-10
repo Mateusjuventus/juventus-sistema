@@ -11,11 +11,8 @@ import { formatCPF } from "@/lib/validation/cpf";
 import { formatTelefone } from "@/lib/validation/telefone";
 import { formatCEP } from "@/lib/validation/cep";
 import { contratoVazio } from "@/lib/futebol/contrato";
-import {
-  ParecerSocialDocument,
-  type ParecerSocialDadosPessoais,
-  type ParecerSocialEndereco,
-} from "@/lib/pdf/parecer-social-document";
+import { camposParecerSocialDaQueryString } from "@/lib/futebol/parecer-social-campos";
+import { ParecerSocialDocument, type ParecerSocialCampoPessoal } from "@/lib/pdf/parecer-social-document";
 import type {
   AssistenciaSocialAtendimentoRow,
   AtletaContatoEmergenciaRow,
@@ -67,35 +64,40 @@ function formatEnderecoLinha(e: EnderecoEstruturado): string | null {
 
 /**
  * Rota do PDF do Parecer Social — acesso já garantido pelo middleware (módulo `assistencia_social`
- * liberado, mesmo prefixo `/base/assistencia-social`). Separada da tela de configuração
- * (`../page.tsx`, que manda a seleção aqui via `?secoes=...` repetido) desde 10/12/2026, seguindo o
- * mesmo padrão já usado noutras telas do sistema (configuração/preview numa página, PDF na rota
- * irmã `/pdf`) — ver docs/superpowers/specs/2026-10-05-assistencia-social-e-demandas-design.md,
- * Parte 1, e a revisão de 10/12/2026 (dados pessoais configuráveis + autoria por atendimento no
- * lugar da assinatura única removida).
+ * liberado, mesmo prefixo `/base/assistencia-social`). Separada do modal de configuração
+ * (`gerar-parecer-social-button.tsx`, que manda a seleção aqui via `?campos=...`, um id por campo
+ * marcado — ver `lib/futebol/parecer-social-campos.ts`) desde 10/12/2026, seguindo o mesmo padrão já
+ * usado noutras telas do sistema (configuração numa tela, PDF na rota irmã `/pdf`).
+ *
+ * Campo a campo (não mais 3 seções inteiras) desde a revisão do mesmo dia: cada campo de "Dados
+ * pessoais" (RG/CPF/telefone/email/naturalidade/escola/alergia/salário) só entra se foi marcado, e
+ * "Endereço atual"/"Endereço de origem"/"Contato de emergência" viraram campos independentes dentro
+ * do mesmo catálogo (podem ser escondidos um sem o outro). Sem o parâmetro `campos` (link antigo, ou
+ * quem nunca abriu o modal), assume tudo marcado. "Atendimentos" nunca é opcional — sempre busca e
+ * sempre entra no PDF (pedido do Mateus pra nunca esquecer disso no relatório).
  */
 export async function GET(request: Request, { params }: { params: { id: string } }) {
   const supabase = createClient();
 
-  const secoes = new Set(new URL(request.url).searchParams.getAll("secoes"));
+  const campos = camposParecerSocialDaQueryString(new URL(request.url).searchParams);
 
   const [{ data: atletaData }, { data: atendimentosData }, { data: contatosData }, { data: contratosData }] =
     await Promise.all([
       supabase.from("atletas").select("*").eq("id", params.id).single(),
-      // Atendimentos não é opcional (ver `../page.tsx`) — sempre busca e sempre entra no PDF.
+      // Atendimentos não é opcional — sempre busca e sempre entra no PDF.
       supabase
         .from("assistencia_social_atendimentos")
         .select("*")
         .eq("atleta_id", params.id)
         .order("data", { ascending: true }),
-      secoes.has("contato_emergencia")
+      campos.has("contato_emergencia")
         ? supabase
             .from("atleta_contatos_emergencia")
             .select("*")
             .eq("atleta_id", params.id)
             .order("created_at", { ascending: true })
         : Promise.resolve({ data: [] }),
-      secoes.has("dados_pessoais")
+      campos.has("salario")
         ? supabase.from("atleta_contratos").select("*").eq("atleta_id", params.id).order("created_at", { ascending: false })
         : Promise.resolve({ data: [] }),
     ]);
@@ -107,47 +109,51 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
   const fotoUrl = await getSignedPhotoUrl(supabase, atleta.foto_path);
 
-  const dadosPessoais: ParecerSocialDadosPessoais | null = secoes.has("dados_pessoais")
-    ? (() => {
-        const vigente = contratos.find((c) => c.vigente);
-        const salario = vigente && !contratoVazio(vigente) ? formatMoeda(vigente.salario_ctps) : null;
-        return {
-          rg: atleta.rg,
-          cpf: atleta.cpf ? formatCPF(atleta.cpf) : null,
-          telefone: atleta.telefone ? formatTelefone(atleta.telefone) : null,
-          email: atleta.email,
-          naturalidade: atleta.cidade_natal
-            ? `${atleta.cidade_natal}${atleta.uf_natal ? `/${atleta.uf_natal}` : ""}`
-            : null,
-          escola: atleta.escola,
-          alergia: atleta.possui_alergia_medicamento ? atleta.alergia_medicamento_qual ?? "Sim" : "Não",
-          salario,
-        };
-      })()
-    : null;
+  const dadosPessoais: ParecerSocialCampoPessoal[] = [];
+  if (campos.has("rg")) dadosPessoais.push({ label: "RG", valor: atleta.rg });
+  if (campos.has("cpf")) dadosPessoais.push({ label: "CPF", valor: atleta.cpf ? formatCPF(atleta.cpf) : null });
+  if (campos.has("telefone")) {
+    dadosPessoais.push({ label: "Telefone", valor: atleta.telefone ? formatTelefone(atleta.telefone) : null });
+  }
+  if (campos.has("email")) dadosPessoais.push({ label: "Email", valor: atleta.email });
+  if (campos.has("naturalidade")) {
+    dadosPessoais.push({
+      label: "Naturalidade",
+      valor: atleta.cidade_natal ? `${atleta.cidade_natal}${atleta.uf_natal ? `/${atleta.uf_natal}` : ""}` : null,
+    });
+  }
+  if (campos.has("escola")) dadosPessoais.push({ label: "Escola", valor: atleta.escola });
+  if (campos.has("alergia")) {
+    dadosPessoais.push({
+      label: "Alergia a medicamento",
+      valor: atleta.possui_alergia_medicamento ? atleta.alergia_medicamento_qual ?? "Sim" : "Não",
+    });
+  }
+  if (campos.has("salario")) {
+    const vigente = contratos.find((c) => c.vigente);
+    const salario = vigente && !contratoVazio(vigente) ? formatMoeda(vigente.salario_ctps) : null;
+    dadosPessoais.push({ label: "Salário (CTPS)", valor: salario });
+  }
 
-  const endereco: ParecerSocialEndereco | null = secoes.has("endereco")
-    ? (() => {
-        const origem: EnderecoEstruturado = {
-          logradouro: atleta.origem_logradouro,
-          numero: atleta.origem_numero,
-          complemento: atleta.origem_complemento,
-          bairro: atleta.origem_bairro,
-          cidade: atleta.origem_cidade,
-          uf: atleta.origem_uf,
-          cep: atleta.origem_cep,
-        };
-        const origemIgualAtual = !enderecoVazio(atleta) && (enderecoVazio(origem) || enderecosIguais(atleta, origem));
-        return {
-          atual: formatEnderecoLinha(atleta),
-          origem: origemIgualAtual ? null : formatEnderecoLinha(origem),
-        };
-      })()
-    : null;
+  const origem: EnderecoEstruturado = {
+    logradouro: atleta.origem_logradouro,
+    numero: atleta.origem_numero,
+    complemento: atleta.origem_complemento,
+    bairro: atleta.origem_bairro,
+    cidade: atleta.origem_cidade,
+    uf: atleta.origem_uf,
+    cep: atleta.origem_cep,
+  };
+  const origemIgualAtual = !enderecoVazio(atleta) && (enderecoVazio(origem) || enderecosIguais(atleta, origem));
 
-  const contatosEmergencia = secoes.has("contato_emergencia")
+  const enderecoAtual = campos.has("endereco_atual") ? formatEnderecoLinha(atleta) : undefined;
+  const enderecoOrigem = campos.has("endereco_origem")
+    ? { valor: origemIgualAtual ? null : formatEnderecoLinha(origem), mesmoQueAtual: origemIgualAtual }
+    : undefined;
+
+  const contatosEmergencia = campos.has("contato_emergencia")
     ? contatos.map((c) => ({ nome: c.nome, parentesco: c.parentesco, contato: c.contato }))
-    : null;
+    : undefined;
 
   const juventusLogoPath = path.join(process.cwd(), "public/brand/juventus-escudo.png");
   const juventusLogoSrc = { data: readFileSync(juventusLogoPath), format: "png" as const };
@@ -162,7 +168,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
         categoria: categoriaBaseLabel(atleta.categoria),
       }}
       dadosPessoais={dadosPessoais}
-      endereco={endereco}
+      enderecoAtual={enderecoAtual}
+      enderecoOrigem={enderecoOrigem}
       contatosEmergencia={contatosEmergencia}
       atendimentos={atendimentos.map((a) => ({
         data: a.data,

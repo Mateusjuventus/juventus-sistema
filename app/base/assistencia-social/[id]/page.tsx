@@ -15,6 +15,7 @@ import { formatCEP } from "@/lib/validation/cep";
 import { contratoVazio } from "@/lib/futebol/contrato";
 import type { AssistenciaSocialAtendimentoRow, AtletaContatoEmergenciaRow, AtletaContratoRow, AtletaRow } from "@/lib/supabase/types";
 import { AtendimentoItem, NovoAtendimentoForm } from "./atendimento-forms";
+import { GerarParecerSocialButton } from "./gerar-parecer-social-button";
 
 interface EnderecoEstruturado {
   logradouro: string | null;
@@ -133,9 +134,7 @@ export default async function AssistenciaSocialAtletaPage({ params }: { params: 
             </p>
           </div>
         </div>
-        <Link href={`/base/assistencia-social/${atleta.id}/parecer`} className="btn-secondary">
-          Gerar Parecer Social em PDF
-        </Link>
+        <GerarParecerSocialButton atletaId={atleta.id} />
       </div>
 
       <div className="mt-4 space-y-4">

@@ -4,8 +4,8 @@ import { CORES, DocumentoFooter, formatCarimbo, formatDataBr, sharedStyles, type
 
 /**
  * Parecer Social — documentação formal do acompanhamento da Assistência Social sobre um atleta da
- * Base (ver docs/superpowers/specs/2026-10-05-assistencia-social-e-demandas-design.md, Parte 1, e a
- * revisão de 10/12/2026). Reaproveita o mesmo padrão visual dos outros documentos oficiais do
+ * Base (ver docs/superpowers/specs/2026-10-05-assistencia-social-e-demandas-design.md, Parte 1, e as
+ * revisões de 10/12/2026). Reaproveita o mesmo padrão visual dos outros documentos oficiais do
  * Futebol de Base (caixas de identidade) — diferente do Relatório de Dispensa, aqui não há grade de
  * notas nem motivo de desligamento: o corpo é o histórico de atendimentos, em ordem cronológica.
  *
@@ -13,8 +13,17 @@ import { CORES, DocumentoFooter, formatCarimbo, formatDataBr, sharedStyles, type
  * refletia os atendimentos lançados depois dela — bug apontado pelo Mateus), e virou "identificar
  * quem foi o responsável pelos atendimentos" em vez disso (`criadoPorNome` em cada item do
  * histórico). Também passou a mostrar seções de Dados pessoais/Endereço/Contato de emergência —
- * cada uma OPCIONAL (`null` esconde a seção inteira), escolhidas na tela de configuração antes de
- * gerar (`app/base/assistencia-social/[id]/parecer/page.tsx`).
+ * cada uma OPCIONAL, escolhidas no modal antes de gerar (ver `gerar-parecer-social-button.tsx`).
+ *
+ * Revisão do mesmo dia (ainda 10/12/2026), depois do Mateus ver a tela ao vivo: "aparecer todos os
+ * campos, tipo se eu não quiser o salário, eu tiro" — a seleção passou de 3 checkboxes por seção
+ * inteira pra campo a campo (ver `lib/futebol/parecer-social-campos.ts`), então `dadosPessoais` virou
+ * uma LISTA já filtrada pelos campos escolhidos (array vazio esconde a seção inteira, igual ao
+ * padrão de `construirSecoesFichaAtleta` em `ficha-atleta.ts`) em vez de um objeto fixo com todos os
+ * 8 campos. Endereço (atual/origem) e Contato de emergência também viraram independentes entre si
+ * (cada um pode faltar sem desligar o outro) — `undefined` esconde, só `enderecoOrigem` carrega um
+ * "mesmo que atual" calculado à parte da seleção (pode aparecer mesmo que "Endereço atual" não tenha
+ * sido marcado).
  */
 
 const styles = StyleSheet.create({
@@ -110,6 +119,10 @@ const styles = StyleSheet.create({
   atendimentoEncaminhamentoTexto: { fontSize: 8.5, color: "#404040", marginTop: 2, lineHeight: 1.4 },
   atendimentoAutor: { fontSize: 7.5, color: "#a3a3a3", marginTop: 6, fontStyle: "italic" },
 
+  enderecoRotulo: { fontSize: 8, fontWeight: 700, color: "#525252", marginTop: 6 },
+  enderecoValor: { fontSize: 9, color: "#1a1a1a", marginTop: 2 },
+  enderecoMesmoQueAtual: { fontSize: 7.5, color: "#a3a3a3", marginTop: 4, fontStyle: "italic" },
+
   vazioTexto: { fontSize: 8.5, color: "#a3a3a3", marginTop: 8, fontStyle: "italic" },
 });
 
@@ -146,26 +159,11 @@ export interface ParecerSocialAtleta {
   categoria: string | null;
 }
 
-/** Seção "Dados pessoais" — toda opcional (a tela de configuração decide o que entra), nunca inclui
- * nenhum dado bancário/de pagamento (fora do alcance da Assistência Social). */
-export interface ParecerSocialDadosPessoais {
-  rg: string | null;
-  cpf: string | null;
-  telefone: string | null;
-  email: string | null;
-  naturalidade: string | null;
-  escola: string | null;
-  alergia: string | null;
-  /** Salário (CTPS) do contrato vigente, já formatado em R$ — `null` quando não há contrato
-   * vigente com valor lançado. */
-  salario: string | null;
-}
-
-/** Seção "Endereço" — `origem` vem `null` quando é igual ao atual (mesmo critério já usado na
- * ficha/tela "Ver atleta"), e nesse caso o PDF mostra só o atual com um aviso, sem repetir. */
-export interface ParecerSocialEndereco {
-  atual: string | null;
-  origem: string | null;
+/** Um campo de "Dados pessoais" já resolvido pro PDF (rota monta a lista só com os campos marcados
+ * no modal — ver `lib/futebol/parecer-social-campos.ts`). */
+export interface ParecerSocialCampoPessoal {
+  label: string;
+  valor: string | null;
 }
 
 export interface ParecerSocialContatoEmergencia {
@@ -179,7 +177,8 @@ export function ParecerSocialDocument({
   fotoSrc,
   atleta,
   dadosPessoais,
-  endereco,
+  enderecoAtual,
+  enderecoOrigem,
   contatosEmergencia,
   atendimentos,
   emitidoEm,
@@ -187,13 +186,23 @@ export function ParecerSocialDocument({
   juventusLogoSrc: LogoSrc;
   fotoSrc: LogoSrc;
   atleta: ParecerSocialAtleta;
-  /** `null` esconde a seção inteira (desmarcada na tela de configuração). */
-  dadosPessoais: ParecerSocialDadosPessoais | null;
-  endereco: ParecerSocialEndereco | null;
-  contatosEmergencia: ParecerSocialContatoEmergencia[] | null;
+  /** Lista já filtrada pelos campos marcados no modal — vazia esconde a seção "Dados pessoais"
+   * inteira. */
+  dadosPessoais: ParecerSocialCampoPessoal[];
+  /** `undefined` = campo "Endereço atual" não marcado (linha some); `null`/string = marcado, com ou
+   * sem valor cadastrado ("—" quando vazio). */
+  enderecoAtual?: string | null;
+  /** `undefined` = campo "Endereço de origem" não marcado. `mesmoQueAtual` é calculado a partir do
+   * cadastro (independe de "Endereço atual" também estar marcado) — mesmo critério de sempre, pra
+   * não repetir o endereço quando é idêntico. */
+  enderecoOrigem?: { valor: string | null; mesmoQueAtual: boolean };
+  /** `undefined` = campo não marcado (seção some); array (mesmo vazio) = marcado. */
+  contatosEmergencia?: ParecerSocialContatoEmergencia[];
   atendimentos: ParecerSocialAtendimento[];
   emitidoEm: Date;
 }) {
+  const mostrarSecaoEndereco = enderecoAtual !== undefined || enderecoOrigem !== undefined;
+
   return (
     <Document>
       <Page size="A4" style={sharedStyles.page}>
@@ -223,41 +232,40 @@ export function ParecerSocialDocument({
           <CaixaCampo label="Categoria" valor={atleta.categoria} ultima />
         </View>
 
-        {dadosPessoais ? (
+        {dadosPessoais.length > 0 ? (
           <>
             <Text style={styles.secaoTitulo}>Dados pessoais</Text>
             <View style={styles.campoLinha}>
-              <Campo label="RG" valor={dadosPessoais.rg} />
-              <Campo label="CPF" valor={dadosPessoais.cpf} />
-              <Campo label="Telefone" valor={dadosPessoais.telefone} />
-              <Campo label="Email" valor={dadosPessoais.email} />
-              <Campo label="Naturalidade" valor={dadosPessoais.naturalidade} />
-              <Campo label="Escola" valor={dadosPessoais.escola} />
-              <Campo label="Alergia a medicamento" valor={dadosPessoais.alergia} />
-              <Campo label="Salário (CTPS)" valor={dadosPessoais.salario} />
+              {dadosPessoais.map((campo, i) => (
+                <Campo key={i} label={campo.label} valor={campo.valor} />
+              ))}
             </View>
           </>
         ) : null}
 
-        {endereco ? (
+        {mostrarSecaoEndereco ? (
           <>
             <Text style={styles.secaoTitulo}>Endereço</Text>
-            <Text style={{ fontSize: 8, fontWeight: 700, color: "#525252", marginTop: 6 }}>Atual</Text>
-            <Text style={{ fontSize: 9, color: "#1a1a1a", marginTop: 2 }}>{endereco.atual ?? "—"}</Text>
-            {endereco.origem ? (
+            {enderecoAtual !== undefined ? (
               <>
-                <Text style={{ fontSize: 8, fontWeight: 700, color: "#525252", marginTop: 6 }}>Origem</Text>
-                <Text style={{ fontSize: 9, color: "#1a1a1a", marginTop: 2 }}>{endereco.origem}</Text>
+                <Text style={styles.enderecoRotulo}>Atual</Text>
+                <Text style={styles.enderecoValor}>{enderecoAtual ?? "—"}</Text>
               </>
-            ) : (
-              <Text style={{ fontSize: 7.5, color: "#a3a3a3", marginTop: 4, fontStyle: "italic" }}>
-                O endereço de origem é o mesmo do atual.
-              </Text>
-            )}
+            ) : null}
+            {enderecoOrigem !== undefined ? (
+              enderecoOrigem.mesmoQueAtual ? (
+                <Text style={styles.enderecoMesmoQueAtual}>O endereço de origem é o mesmo do atual.</Text>
+              ) : (
+                <>
+                  <Text style={styles.enderecoRotulo}>Origem</Text>
+                  <Text style={styles.enderecoValor}>{enderecoOrigem.valor ?? "—"}</Text>
+                </>
+              )
+            ) : null}
           </>
         ) : null}
 
-        {contatosEmergencia ? (
+        {contatosEmergencia !== undefined ? (
           <>
             <Text style={styles.secaoTitulo}>Contato de emergência</Text>
             {contatosEmergencia.length === 0 ? (
